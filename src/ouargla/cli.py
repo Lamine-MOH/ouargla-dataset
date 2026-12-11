@@ -1,0 +1,80 @@
+"""Command-line entry point for the Ouargla pipeline."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable, Sequence
+
+from ouargla import __version__
+
+COMMANDS: dict[str, str] = {
+    "inventory": "scan raw data and write the manifest",
+    "clinical": "extract clinical tables from hospital records",
+    "imaging": "extract OCT metadata and crop regions",
+    "link": "link scans to visits",
+    "deid": "de-identify text and images",
+    "assemble": "assemble a dataset release",
+    "qc": "run quality checks on a release",
+}
+
+
+def _not_implemented(command: str) -> Callable[[argparse.Namespace], int]:
+    def run(_args: argparse.Namespace) -> int:
+        print(f"ouargla {command}: not implemented yet")
+        return 1
+
+    return run
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ouargla",
+        description="Extraction pipeline for the Ouargla dataset.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    inventory = subparsers.add_parser("inventory", help=COMMANDS["inventory"])
+    inventory.add_argument("--raw", required=True, help="raw collection directory")
+    inventory.add_argument("--snapshot", required=True, help="snapshot tag")
+    inventory.set_defaults(func=_not_implemented("inventory"))
+
+    clinical = subparsers.add_parser("clinical", help=COMMANDS["clinical"])
+    clinical.add_argument("--manifest", required=True, help="manifest file")
+    clinical.set_defaults(func=_not_implemented("clinical"))
+
+    imaging = subparsers.add_parser("imaging", help=COMMANDS["imaging"])
+    imaging.add_argument("--device", default="optovue")
+    imaging.add_argument("--workers", type=int, default=1)
+    imaging.set_defaults(func=_not_implemented("imaging"))
+
+    link = subparsers.add_parser("link", help=COMMANDS["link"])
+    link.add_argument("--window-days", type=int, default=7)
+    link.set_defaults(func=_not_implemented("link"))
+
+    deid = subparsers.add_parser("deid", help=COMMANDS["deid"])
+    deid.add_argument("--tier", default="public", choices=["public", "internal"])
+    deid.set_defaults(func=_not_implemented("deid"))
+
+    assemble = subparsers.add_parser("assemble", help=COMMANDS["assemble"])
+    assemble.add_argument("--version", dest="release_version", required=True)
+    assemble.set_defaults(func=_not_implemented("assemble"))
+
+    qc = subparsers.add_parser("qc", help=COMMANDS["qc"])
+    qc.add_argument("--version", dest="release_version", required=True)
+    qc.set_defaults(func=_not_implemented("qc"))
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

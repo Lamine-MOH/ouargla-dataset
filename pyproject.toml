@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ouargla-dataset"
+version = "0.1.0.dev0"
+description = "Extraction pipeline for the Ouargla ophthalmology dataset"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26,<3",
+    "pandas>=2.1",
+    "pyarrow>=15",
+    "pydantic>=2.5",
+    "pillow>=10",
+    "opencv-python-headless>=4.10",
+    "pyyaml>=6",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.4",
+]
+ocr = [
+    "easyocr>=1.7",
+]
+
+[project.scripts]
+ouargla = "ouargla.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ouargla"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
