@@ -34,25 +34,17 @@ distinguish them.
 
 ## Mapping
 
-1. Maintain `configs/ontology/diagnosis_mapping.csv` with columns
-   `raw_pattern, match_type, labels, priority`.
-2. Map the most frequent strings first.
-3. Apply rules in priority order and combine results into a multi-label set.
-4. Send unmapped or ambiguous strings to `unmapped.csv` for review.
+The default rules live in `src/ouargla/ontology.py`. They match Spanish and
+French terms and short clinical codes, and combine matches into a multi-label
+set.
 
-Example rows:
+- Glaucoma terms and `HTO` map to `glaucoma` or `glaucoma_suspect`.
+- `RDP` / `RDNP` and "retinopatia diabetica" map to `dr` plus a grade.
+- `EMD` / `DME` map to `dme`; `DMAE` / `DMLA` map to `amd`.
+- "catarata" / "cataracte" map to `cataract`.
+- Unspecified retinal terms map to `other_retinal`.
 
-```csv
-raw_pattern,match_type,labels,priority
-Glaucoma Cronico Simple,exact,glaucoma,10
-Sospecha de glaucoma,exact,glaucoma_suspect,10
-RDP,contains,dr;dr_pdr,20
-RDNP,contains,dr;dr_npdr,20
-EMD,contains,dme,20
-DMAE,contains,amd,20
-Catarata,contains,cataract,20
-otro,exact,,0
-```
+Unlabelled diagnosis strings are written to `unmapped_diagnoses.csv` for review.
 
 ## Linking labels to scans
 

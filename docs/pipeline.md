@@ -9,6 +9,7 @@ exports into the released tables.
 
 - Walk the raw collection and record every file in `manifest.jsonl`.
 - Classify modality by resolution and header OCR.
+- Flag consent files with `modality = consent`.
 - Compute SHA-256 and detect duplicates.
 - Record collection and snapshot tags.
 
@@ -16,10 +17,9 @@ exports into the released tables.
 
 - Parse `info.txt` for demographics.
 - Parse `Consultas.html` tables: date, type, doctor, diagnosis, conduct.
-- Parse `CONSULTA*.html` for intra-ocular pressure, visual acuity, and glaucoma
-  type.
+- Parse `CONSULTA*.html` for intra-ocular pressure and diagnosis.
 - Parse `archivo del paciente.html` for older collections.
-- Normalise diagnoses through `diagnosis_mapping.csv`.
+- Normalise diagnoses with the rules in `src/ouargla/ontology.py`.
 - Emit the patients, visits, and diagnoses tables.
 
 ### `imaging`
@@ -72,7 +72,7 @@ Topcon and perimetry templates are added for v2.
 
 ```bash
 uv run ouargla inventory  --raw data/raw --snapshot YYYY-MM-DD
-uv run ouargla clinical   --manifest manifest/latest.jsonl
+uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-dir clinical
 uv run ouargla imaging    --device optovue --workers 8
 uv run ouargla link       --window-days 7
 uv run ouargla deid       --tier public

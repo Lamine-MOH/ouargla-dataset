@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from ouargla import __version__
+from ouargla.clinical import run_clinical
 from ouargla.inventory import build_manifest, summarize, write_manifest
 
 COMMANDS: dict[str, str] = {
@@ -43,6 +44,23 @@ def _run_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_clinical(args: argparse.Namespace) -> int:
+    try:
+        summary = run_clinical(
+            Path(args.raw), Path(args.manifest), Path(args.output_dir)
+        )
+    except FileNotFoundError as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "patients={patients} visits={visits} diagnoses={diagnoses} "
+        "unmapped={unmapped_unique}".format(**summary)
+    )
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -65,7 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     clinical = subparsers.add_parser("clinical", help=COMMANDS["clinical"])
     clinical.add_argument("--manifest", required=True, help="manifest file")
-    clinical.set_defaults(func=_not_implemented("clinical"))
+    clinical.add_argument("--raw", default="raw", help="raw collection directory")
+    clinical.add_argument(
+        "--output-dir", default="clinical", help="clinical output directory"
+    )
+    clinical.set_defaults(func=_run_clinical)
 
     imaging = subparsers.add_parser("imaging", help=COMMANDS["imaging"])
     imaging.add_argument("--device", default="optovue")
