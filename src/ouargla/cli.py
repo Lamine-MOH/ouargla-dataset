@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from ouargla import __version__
+from ouargla.assemble import run_assemble
 from ouargla.clinical import run_clinical
 from ouargla.deid import run_deid
 from ouargla.imaging import run_imaging
 from ouargla.inventory import build_manifest, summarize, write_manifest
 from ouargla.linking import link_scans
+from ouargla.qc import run_qc
 
 COMMANDS: dict[str, str] = {
     "inventory": "scan raw data and write the manifest",
@@ -22,14 +24,6 @@ COMMANDS: dict[str, str] = {
     "assemble": "assemble a dataset release",
     "qc": "run quality checks on a release",
 }
-
-
-def _not_implemented(command: str) -> Callable[[argparse.Namespace], int]:
-    def run(_args: argparse.Namespace) -> int:
-        print(f"ouargla {command}: not implemented yet")
-        return 1
-
-    return run
 
 
 def _run_inventory(args: argparse.Namespace) -> int:
@@ -132,6 +126,48 @@ def _run_deid(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_assemble(args: argparse.Namespace) -> int:
+    try:
+        summary = run_assemble(
+            Path(args.deid),
+            Path(args.output_dir),
+            args.release_version,
+            snapshot=args.snapshot,
+            tier=args.tier,
+            seed=args.seed,
+            val_fraction=args.val_fraction,
+            test_fraction=args.test_fraction,
+            parquet=args.parquet,
+            copy_images=not args.no_copy_images,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "version={version} tier={tier} patients={patients} visits={visits} "
+        "diagnoses={diagnoses} scans={scans} links={links}".format(**summary)
+    )
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
+def _run_qc(args: argparse.Namespace) -> int:
+    try:
+        summary = run_qc(
+            Path(args.release),
+            Path(args.output_dir),
+            verify_checksums=args.verify_checksums,
+        )
+    except FileNotFoundError as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print("errors={errors} warnings={warnings}".format(**summary))
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -197,12 +233,23 @@ def build_parser() -> argparse.ArgumentParser:
     deid.set_defaults(func=_run_deid)
 
     assemble = subparsers.add_parser("assemble", help=COMMANDS["assemble"])
+    assemble.add_argument("--deid", default="deid")
+    assemble.add_argument("--output-dir", default="release")
     assemble.add_argument("--version", dest="release_version", required=True)
-    assemble.set_defaults(func=_not_implemented("assemble"))
+    assemble.add_argument("--snapshot", default="")
+    assemble.add_argument("--tier", default="internal", choices=["public", "internal"])
+    assemble.add_argument("--seed", type=int, default=42)
+    assemble.add_argument("--val-fraction", type=float, default=0.1)
+    assemble.add_argument("--test-fraction", type=float, default=0.2)
+    assemble.add_argument("--parquet", action="store_true")
+    assemble.add_argument("--no-copy-images", action="store_true")
+    assemble.set_defaults(func=_run_assemble)
 
     qc = subparsers.add_parser("qc", help=COMMANDS["qc"])
-    qc.add_argument("--version", dest="release_version", required=True)
-    qc.set_defaults(func=_not_implemented("qc"))
+    qc.add_argument("--release", default="release")
+    qc.add_argument("--output-dir", default="qc")
+    qc.add_argument("--verify-checksums", action="store_true")
+    qc.set_defaults(func=_run_qc)
 
     return parser
 

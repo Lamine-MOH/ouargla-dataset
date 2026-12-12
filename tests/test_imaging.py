@@ -7,6 +7,7 @@ from ouargla.imaging import (
     crop_regions,
     parse_header,
     process_report,
+    select_reports,
 )
 
 BOTH_TOKENS = [
@@ -84,6 +85,31 @@ def test_parse_header_single():
     assert header["layout"] == "single"
     assert set(header["rows"]) == {"OS"}
     assert header["rows"]["OS"]["scan_date"] == "2026-02-23"
+
+
+def test_select_reports_skips_duplicates():
+    records = [
+        {
+            "modality": "optovue_oct",
+            "device": "optovue",
+            "duplicate_of": None,
+            "path": "a",
+        },
+        {
+            "modality": "optovue_oct",
+            "device": "optovue",
+            "duplicate_of": "a",
+            "path": "b",
+        },
+        {
+            "modality": "perimetry",
+            "device": "haag-streit",
+            "duplicate_of": None,
+            "path": "c",
+        },
+    ]
+    selected = select_reports(records, "optovue")
+    assert [record["path"] for record in selected] == ["a"]
 
 
 def test_crop_regions(tmp_path):

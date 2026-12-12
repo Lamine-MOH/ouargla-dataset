@@ -62,18 +62,19 @@ Topcon and perimetry templates are added for v2.
 
 Image redaction for scanned records is a v2 task.
 
-### `dataset`
+### `assemble`
 
-- Validate tables with Pydantic models.
+- Validate the de-identified tables with Pydantic models.
 - Build patient-level stratified splits.
-- Generate the datasheet, Croissant metadata, and checksums.
-- Export CSV or Parquet, HuggingFace datasets, and COCO boxes for crops.
+- Write the datasheet, Croissant metadata, release metadata, and checksums.
+- Optionally export Parquet.
 
 ### `qc`
 
-- Compute dataset statistics per collection and label.
-- Detect duplicate and near-duplicate reports.
-- Report missing-field and OCR failure rates.
+- Check required tables, unique IDs, foreign keys, and split coverage.
+- Check that crop directories exist.
+- Report missing values and label/link coverage.
+- Optionally verify checksums.
 
 ## CLI
 
@@ -83,8 +84,8 @@ uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-di
 uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr
 uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits.csv --output-dir links
 uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
-uv run ouargla assemble   --version v1.0
-uv run ouargla qc         --version v1.0
+uv run ouargla assemble   --deid deid --output-dir release --version v1.0 --snapshot YYYY-MM-DD
+uv run ouargla qc         --release release --output-dir qc
 ```
 
 ## Dependencies

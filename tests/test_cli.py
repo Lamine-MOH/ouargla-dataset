@@ -10,9 +10,34 @@ def test_version(capsys):
     assert "ouargla" in capsys.readouterr().out
 
 
-def test_commands_are_stubs_for_now():
-    assert main(["qc", "--version", "v1.0"]) == 1
+def test_missing_inputs_return_error(tmp_path):
     assert main(["clinical", "--manifest", "missing.jsonl"]) == 1
+    assert (
+        main(
+            [
+                "qc",
+                "--release",
+                str(tmp_path / "missing"),
+                "--output-dir",
+                str(tmp_path / "qc"),
+            ]
+        )
+        == 1
+    )
+    assert (
+        main(
+            [
+                "assemble",
+                "--deid",
+                str(tmp_path / "missing"),
+                "--output-dir",
+                str(tmp_path / "release"),
+                "--version",
+                "v0",
+            ]
+        )
+        == 1
+    )
 
 
 def test_inventory_missing_raw(tmp_path):

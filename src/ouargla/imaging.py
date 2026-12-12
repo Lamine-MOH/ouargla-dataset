@@ -316,6 +316,17 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
             writer.writerow({field: row.get(field, "") for field in fields})
 
 
+def select_reports(records: list[dict], device: str) -> list[dict]:
+    """Select unique Optovue reports for the given device."""
+    return [
+        record
+        for record in records
+        if record.get("modality") == "optovue_oct"
+        and record.get("device", device) == device
+        and not record.get("duplicate_of")
+    ]
+
+
 def run_imaging(
     raw_root: Path,
     manifest_path: Path,
@@ -339,12 +350,7 @@ def run_imaging(
         for line in manifest_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    reports = [
-        record
-        for record in records
-        if record.get("modality") == "optovue_oct"
-        and record.get("device", device) == device
-    ]
+    reports = select_reports(records, device)
     reports.sort(key=lambda record: record["path"])
     if limit is not None:
         reports = reports[:limit]
