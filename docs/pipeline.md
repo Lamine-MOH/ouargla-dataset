@@ -50,9 +50,17 @@ Topcon and perimetry templates are added for v2.
 
 ### `deid`
 
-- Remove names, phone numbers, addresses, and record numbers from text.
-- Redact identifier zones in images.
-- Replace patient identifiers with salted hashes.
+- Read the clinical, imaging, and link tables.
+- Replace patient identifiers with salted SHA-256 hashes. The salt is read from
+  `OUARGLA_DEID_SALT` and is never stored in the repository.
+- Drop direct identifiers (patient folder, doctor, region, full birth date).
+- Redact phone-like and long digit sequences from free text.
+- Rewrite image paths to `images/<image_id>` and optionally copy crops.
+- Write `patients.csv`, `visits.csv`, `diagnoses.csv`, `scans.csv`, and
+  `links.csv` to the release directory.
+- The default tier is `internal`. Use `--tier public` only after consent review.
+
+Image redaction for scanned records is a v2 task.
 
 ### `dataset`
 
@@ -74,7 +82,7 @@ uv run ouargla inventory  --raw raw --snapshot YYYY-MM-DD
 uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-dir clinical
 uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr
 uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits.csv --output-dir links
-uv run ouargla deid       --tier public
+uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
 uv run ouargla assemble   --version v1.0
 uv run ouargla qc         --version v1.0
 ```

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ouargla import __version__
 from ouargla.clinical import run_clinical
+from ouargla.deid import run_deid
 from ouargla.imaging import run_imaging
 from ouargla.inventory import build_manifest, summarize, write_manifest
 from ouargla.linking import link_scans
@@ -107,6 +108,30 @@ def _run_link(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_deid(args: argparse.Namespace) -> int:
+    try:
+        summary = run_deid(
+            Path(args.clinical),
+            Path(args.imaging),
+            Path(args.links),
+            Path(args.output_dir),
+            tier=args.tier,
+            salt_env=args.salt_env,
+            copy_crops=args.copy_crops,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "patients={patients} visits={visits} diagnoses={diagnoses} "
+        "scans={scans} links={links} redactions={redactions} "
+        "copied_crops={copied_crops}".format(**summary)
+    )
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -162,8 +187,14 @@ def build_parser() -> argparse.ArgumentParser:
     link.set_defaults(func=_run_link)
 
     deid = subparsers.add_parser("deid", help=COMMANDS["deid"])
-    deid.add_argument("--tier", default="public", choices=["public", "internal"])
-    deid.set_defaults(func=_not_implemented("deid"))
+    deid.add_argument("--clinical", default="clinical")
+    deid.add_argument("--imaging", default="imaging/scans.csv")
+    deid.add_argument("--links", default="links/links.csv")
+    deid.add_argument("--output-dir", default="deid")
+    deid.add_argument("--tier", default="internal", choices=["public", "internal"])
+    deid.add_argument("--salt-env", default="OUARGLA_DEID_SALT")
+    deid.add_argument("--copy-crops", action="store_true")
+    deid.set_defaults(func=_run_deid)
 
     assemble = subparsers.add_parser("assemble", help=COMMANDS["assemble"])
     assemble.add_argument("--version", dest="release_version", required=True)
