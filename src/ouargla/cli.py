@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from ouargla import __version__
+from ouargla.inventory import build_manifest, summarize, write_manifest
 
 COMMANDS: dict[str, str] = {
     "inventory": "scan raw data and write the manifest",
@@ -26,6 +28,21 @@ def _not_implemented(command: str) -> Callable[[argparse.Namespace], int]:
     return run
 
 
+def _run_inventory(args: argparse.Namespace) -> int:
+    try:
+        records = build_manifest(Path(args.raw), args.snapshot)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}")
+        return 1
+
+    target = write_manifest(records, Path(args.output_dir), args.snapshot)
+    summary = summarize(records)
+    print(f"files={summary['files']} duplicates={summary['duplicates']}")
+    print(f"modalities: {summary['modalities']}")
+    print(f"manifest: {target}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -41,7 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
     inventory = subparsers.add_parser("inventory", help=COMMANDS["inventory"])
     inventory.add_argument("--raw", required=True, help="raw collection directory")
     inventory.add_argument("--snapshot", required=True, help="snapshot tag")
-    inventory.set_defaults(func=_not_implemented("inventory"))
+    inventory.add_argument(
+        "--output-dir", default="manifest", help="manifest output directory"
+    )
+    inventory.set_defaults(func=_run_inventory)
 
     clinical = subparsers.add_parser("clinical", help=COMMANDS["clinical"])
     clinical.add_argument("--manifest", required=True, help="manifest file")
