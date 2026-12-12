@@ -8,7 +8,9 @@ from pathlib import Path
 
 from ouargla import __version__
 from ouargla.clinical import run_clinical
+from ouargla.imaging import run_imaging
 from ouargla.inventory import build_manifest, summarize, write_manifest
+from ouargla.linking import link_scans
 
 COMMANDS: dict[str, str] = {
     "inventory": "scan raw data and write the manifest",
@@ -61,6 +63,50 @@ def _run_clinical(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_imaging(args: argparse.Namespace) -> int:
+    try:
+        summary = run_imaging(
+            Path(args.raw),
+            Path(args.manifest),
+            Path(args.output_dir),
+            Path(args.templates),
+            device=args.device,
+            ocr_name=args.ocr,
+            limit=args.limit,
+            workers=args.workers,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "reports={reports} scans={scans} crops={crops} statuses={statuses}".format(
+            **summary
+        )
+    )
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
+def _run_link(args: argparse.Namespace) -> int:
+    try:
+        summary = link_scans(
+            Path(args.imaging),
+            Path(args.clinical),
+            Path(args.output_dir),
+            window_days=args.window_days,
+        )
+    except FileNotFoundError as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "scans={scans} linked={linked} unlinked={unlinked}".format(**summary)
+    )
+    print(f"output: {summary['output_dir']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -90,13 +136,30 @@ def build_parser() -> argparse.ArgumentParser:
     clinical.set_defaults(func=_run_clinical)
 
     imaging = subparsers.add_parser("imaging", help=COMMANDS["imaging"])
+    imaging.add_argument("--manifest", required=True, help="manifest file")
+    imaging.add_argument("--raw", default="raw", help="raw collection directory")
+    imaging.add_argument(
+        "--output-dir", default="imaging", help="imaging output directory"
+    )
+    imaging.add_argument(
+        "--templates",
+        default="configs/layouts/optovue.json",
+        help="layout template file",
+    )
     imaging.add_argument("--device", default="optovue")
+    imaging.add_argument(
+        "--ocr", default="auto", choices=["auto", "rapidocr", "easyocr", "none"]
+    )
+    imaging.add_argument("--limit", type=int, default=None)
     imaging.add_argument("--workers", type=int, default=1)
-    imaging.set_defaults(func=_not_implemented("imaging"))
+    imaging.set_defaults(func=_run_imaging)
 
     link = subparsers.add_parser("link", help=COMMANDS["link"])
+    link.add_argument("--imaging", default="imaging/scans.csv")
+    link.add_argument("--clinical", default="clinical/visits.csv")
+    link.add_argument("--output-dir", default="links")
     link.add_argument("--window-days", type=int, default=7)
-    link.set_defaults(func=_not_implemented("link"))
+    link.set_defaults(func=_run_link)
 
     deid = subparsers.add_parser("deid", help=COMMANDS["deid"])
     deid.add_argument("--tier", default="public", choices=["public", "internal"])

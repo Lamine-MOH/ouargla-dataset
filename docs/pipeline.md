@@ -26,28 +26,27 @@ exports into the released tables.
 
 For Optovue reports:
 
-1. Locate the report content area.
-2. OCR the header band to read the OCT setting, laterality (`Both`, `L`, `R`),
-   version, and serial number.
-3. Normalise the image to a canonical frame. Coordinates are stored as
-   fractions of the content area.
-4. Select the layout template (`both` or `single`) and the regions: SLO,
-   thickness map, thickness graph, HD B-scan, small B-scans, comparison
-   thickness.
-5. OCR each text field. Retry with a fallback preprocessor when confidence is
-   low.
-6. Parse numbers with range checks (SSI 0-10, axial 20-30 mm, thickness
-   50-900 um).
-7. Crop and store the regions.
+1. Read the report and crop the header band.
+2. Upscale the header band and run OCR (RapidOCR by default; EasyOCR optional).
+3. Parse the OCT setting, laterality (`Both`, `L`, `R`), serial number, date,
+   time, SSI, focus, and axial length.
+4. Select the layout template (`both` or `single`) from the parsed laterality.
+5. Crop the regions (SLO, thickness map, thickness graph, HD B-scan, small
+   B-scans, comparison thickness) using coordinates stored as fractions of the
+   report size.
+6. Write one row per eye to `scans.csv` and save crops per image.
 
 Topcon and perimetry templates are added for v2.
 
 ### `link`
 
 - Join each scan to its patient.
-- Match the scan date to the nearest visit within a window (default 7 days).
+- Prefer the nearest labelled visit within a window (default 7 days); fall back
+  to the nearest visit if none is labelled.
 - Attach the visit labels to the scan.
 - Flag unlinked scans.
+- Scans with no labelled visit nearby keep empty labels; widen
+  `--window-days` when needed.
 
 ### `deid`
 
@@ -71,10 +70,10 @@ Topcon and perimetry templates are added for v2.
 ## CLI
 
 ```bash
-uv run ouargla inventory  --raw data/raw --snapshot YYYY-MM-DD
+uv run ouargla inventory  --raw raw --snapshot YYYY-MM-DD
 uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-dir clinical
-uv run ouargla imaging    --device optovue --workers 8
-uv run ouargla link       --window-days 7
+uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr
+uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits.csv --output-dir links
 uv run ouargla deid       --tier public
 uv run ouargla assemble   --version v1.0
 uv run ouargla qc         --version v1.0
@@ -82,7 +81,8 @@ uv run ouargla qc         --version v1.0
 
 ## Dependencies
 
-- OCR: PaddleOCR or Tesseract, with EasyOCR as fallback. Results are cached.
+- OCR: RapidOCR (default, CPU) or EasyOCR (`--ocr easyocr`).
 - Image processing: OpenCV, NumPy, Pillow.
-- Data: pandas or Polars, Pydantic, PyArrow.
-- Packaging: `pyproject.toml`, managed with `uv`.
+- Data: CSV and JSON outputs; pandas/Pydantic for later stages.
+- Packaging: `pyproject.toml`, managed with `uv`. OCR is an optional extra
+  (`uv sync --extra ocr`).

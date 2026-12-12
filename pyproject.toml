@@ -25,6 +25,9 @@ dev = [
     "ruff>=0.4",
 ]
 ocr = [
+    "rapidocr-onnxruntime>=1.4",
+]
+easyocr = [
     "easyocr>=1.7",
 ]
 
