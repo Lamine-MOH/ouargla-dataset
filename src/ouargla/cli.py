@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ouargla import __version__
 from ouargla.assemble import run_assemble
+from ouargla.benchmark import TASKS, TRACKS, export_manifest
 from ouargla.clinical import run_clinical
 from ouargla.deid import run_deid
 from ouargla.imaging import run_imaging
@@ -24,6 +25,7 @@ COMMANDS: dict[str, str] = {
     "deid": "de-identify text and images",
     "assemble": "assemble a dataset release",
     "qc": "run quality checks on a release",
+    "benchmark": "export benchmark manifests from a release",
 }
 
 
@@ -191,6 +193,27 @@ def _run_qc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_benchmark(args: argparse.Namespace) -> int:
+    try:
+        summary = export_manifest(
+            Path(args.release),
+            Path(args.output_dir),
+            args.task,
+            args.track,
+            split=args.split,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "version={version} task={task} track={track} rows={rows} "
+        "patients={patients} split={split}".format(**summary)
+    )
+    print(f"manifest: {summary['manifest']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -286,6 +309,16 @@ def build_parser() -> argparse.ArgumentParser:
     qc.add_argument("--verify-checksums", action="store_true")
     qc.add_argument("--metadata-only", action="store_true")
     qc.set_defaults(func=_run_qc)
+
+    benchmark = subparsers.add_parser("benchmark", help=COMMANDS["benchmark"])
+    benchmark.add_argument("--release", default="release")
+    benchmark.add_argument("--output-dir", default="benchmark")
+    benchmark.add_argument("--task", choices=TASKS, required=True)
+    benchmark.add_argument("--track", choices=TRACKS, required=True)
+    benchmark.add_argument(
+        "--split", choices=["train", "val", "test"], default=None
+    )
+    benchmark.set_defaults(func=_run_benchmark)
 
     return parser
 

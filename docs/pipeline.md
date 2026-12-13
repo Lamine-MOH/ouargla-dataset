@@ -103,6 +103,14 @@ Image redaction for scanned records is a v2 task.
 - Optionally verify checksums, including images.
 - Use `--metadata-only` for a tables-only release.
 
+### `benchmark`
+
+- Export one manifest per task and input track from a frozen release.
+- Tasks: `scan_multilabel`, `patient_singlelabel`.
+- Tracks: `image_bscan`, `image_multicrop`, `metadata_only`, `fusion`.
+- Each manifest contains image paths, labels, targets, split, and metadata.
+- Training and metric computation stay in the benchmark project.
+
 ## CLI
 
 ```bash
@@ -113,6 +121,7 @@ uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits
 uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
 uv run ouargla assemble   --deid deid --output-dir release --version v1.1 --snapshot YYYY-MM-DD --images-root imaging/crops --link-window-days 30
 uv run ouargla qc         --release release --output-dir qc --verify-checksums
+uv run ouargla benchmark  --release release --output-dir benchmark --task scan_multilabel --track image_bscan
 ```
 
 ## Dependencies
