@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -59,6 +60,10 @@ def _run_clinical(args: argparse.Namespace) -> int:
 
 
 def _run_imaging(args: argparse.Namespace) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
     try:
         summary = run_imaging(
             Path(args.raw),
@@ -67,17 +72,21 @@ def _run_imaging(args: argparse.Namespace) -> int:
             Path(args.templates),
             device=args.device,
             ocr_name=args.ocr,
+            ocr_gpu=args.ocr_gpu,
             limit=args.limit,
+            offset=args.offset,
             workers=args.workers,
+            resume=args.resume,
+            progress=args.progress,
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}")
         return 1
 
     print(
-        "reports={reports} scans={scans} crops={crops} statuses={statuses}".format(
-            **summary
-        )
+        "reports={reports} completed={reports_completed} "
+        "skipped={reports_skipped} failed={failed} scans={scans} "
+        "crops={crops} statuses={statuses}".format(**summary)
     )
     print(f"output: {summary['output_dir']}")
     return 0
@@ -211,8 +220,14 @@ def build_parser() -> argparse.ArgumentParser:
     imaging.add_argument(
         "--ocr", default="auto", choices=["auto", "rapidocr", "easyocr", "none"]
     )
+    imaging.add_argument("--ocr-gpu", action="store_true")
     imaging.add_argument("--limit", type=int, default=None)
+    imaging.add_argument("--offset", type=int, default=0)
     imaging.add_argument("--workers", type=int, default=1)
+    imaging.add_argument("--resume", action="store_true")
+    imaging.add_argument(
+        "--progress", action=argparse.BooleanOptionalAction, default=True
+    )
     imaging.set_defaults(func=_run_imaging)
 
     link = subparsers.add_parser("link", help=COMMANDS["link"])

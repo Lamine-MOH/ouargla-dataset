@@ -1,12 +1,18 @@
+import csv
+import json
+import logging
+
 import cv2
 import numpy as np
 
 from ouargla import imaging
 from ouargla.imaging import (
+    _cached_backend,
     canonical_setting,
     crop_regions,
     parse_header,
     process_report,
+    run_imaging,
     select_reports,
 )
 
@@ -131,7 +137,9 @@ def test_process_report(tmp_path, monkeypatch):
         def read(self, image):
             return [(text, 1.0) for text in BOTH_TOKENS]
 
-    monkeypatch.setattr(imaging, "_cached_backend", lambda name: FakeBackend())
+    monkeypatch.setattr(
+        imaging, "_cached_backend", lambda name, gpu=False: FakeBackend()
+    )
 
     raw_root = tmp_path / "raw"
     image_dir = raw_root / "2026.01" / "DR" / "1"
@@ -165,3 +173,203 @@ def test_process_report(tmp_path, monkeypatch):
     assert all(record["status"] == "ok" for record in records)
     assert all(record["n_crops"] == 1 for record in records)
     assert all(record["setting"] == "macula-radial-12" for record in records)
+
+
+class FakeBackend:
+    name = "rapidocr"
+
+    def read(self, image):
+        return [(text, 1.0) for text in SINGLE_TOKENS]
+
+
+def _build_imaging_case(tmp_path):
+    raw = tmp_path / "raw"
+    image_dir = raw / "2026.01" / "DR" / "1"
+    image_dir.mkdir(parents=True)
+    cv2.imwrite(
+        str(image_dir / "a.jpg"), np.zeros((120, 200, 3), dtype=np.uint8)
+    )
+    cv2.imwrite(
+        str(image_dir / "b.jpg"), np.zeros((120, 200, 3), dtype=np.uint8)
+    )
+
+    manifest = tmp_path / "manifest.jsonl"
+    records = []
+    for name, digest in (("a.jpg", "a" * 64), ("b.jpg", "b" * 64)):
+        records.append(
+            {
+                "sha256": digest,
+                "path": f"2026.01/DR/1/{name}",
+                "collection": "2026.01",
+                "service": "DR",
+                "patient_folder": "1",
+                "modality": "optovue_oct",
+                "device": "optovue",
+                "duplicate_of": None,
+            }
+        )
+    manifest.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    templates = tmp_path / "templates.json"
+    templates.write_text(
+        json.dumps(
+            {
+                "settings": {
+                    "macula-radial-12": {
+                        "single": {"OS": {"region": [0.1, 0.1, 0.5, 0.5]}}
+                    }
+                }
+            }
+        )
+    )
+    return raw, manifest, templates
+
+
+def _use_fake_backend(monkeypatch):
+    monkeypatch.setattr(
+        imaging,
+        "resolve_backend_name",
+        lambda name, gpu=False: "rapidocr",
+    )
+    monkeypatch.setattr(
+        imaging, "_cached_backend", lambda name, gpu=False: FakeBackend()
+    )
+
+
+def test_cached_backend_includes_gpu(monkeypatch):
+    calls = []
+
+    def fake_get(name, gpu=False):
+        calls.append((name, gpu))
+        return object()
+
+    monkeypatch.setattr(imaging, "get_backend", fake_get)
+    imaging._BACKENDS.clear()
+    _cached_backend("rapidocr", False)
+    _cached_backend("rapidocr", True)
+    imaging._BACKENDS.clear()
+    assert calls == [("rapidocr", False), ("rapidocr", True)]
+
+
+def test_run_imaging_resume(tmp_path, monkeypatch):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+    output = tmp_path / "imaging"
+
+    first = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=1,
+        progress=False,
+    )
+    assert first["reports"] == 1
+    assert first["reports_completed"] == 1
+    assert first["scans"] == 1
+    assert (output / "scans.jsonl").exists()
+
+    second = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=2,
+        resume=True,
+        progress=False,
+    )
+    assert second["reports"] == 2
+    assert second["reports_skipped"] == 1
+    assert second["reports_completed"] == 1
+    assert second["scans"] == 2
+
+    with (output / "scans.csv").open() as handle:
+        assert len(list(csv.DictReader(handle))) == 2
+
+
+def test_run_imaging_offset(tmp_path, monkeypatch):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+    output = tmp_path / "imaging"
+
+    summary = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        offset=1,
+        limit=1,
+        progress=False,
+    )
+    assert summary["reports"] == 1
+    assert summary["scans"] == 1
+
+    with (output / "scans.csv").open() as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows[0]["source_file"].endswith("b.jpg")
+
+
+def test_run_imaging_retries_failures_on_resume(tmp_path, monkeypatch):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+    original_worker = imaging._worker
+    state = {"fail": True}
+
+    def flaky(task):
+        if state["fail"] and task[0]["path"].endswith("b.jpg"):
+            raise RuntimeError("boom")
+        return original_worker(task)
+
+    monkeypatch.setattr(imaging, "_worker", flaky)
+    output = tmp_path / "imaging"
+
+    first = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=2,
+        progress=False,
+    )
+    assert first["reports_completed"] == 1
+    assert first["failed"] == 1
+    assert first["scans"] == 1
+
+    state["fail"] = False
+    second = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=2,
+        resume=True,
+        progress=False,
+    )
+    assert second["reports_skipped"] == 1
+    assert second["reports_completed"] == 1
+    assert second["failed"] == 0
+    assert second["scans"] == 2
+
+
+def test_run_imaging_logs_start_and_end(tmp_path, monkeypatch, caplog):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+
+    with caplog.at_level(logging.INFO, logger="ouargla.imaging"):
+        run_imaging(
+            raw,
+            manifest,
+            tmp_path / "imaging",
+            templates,
+            ocr_name="rapidocr",
+            limit=1,
+            progress=False,
+        )
+
+    assert "imaging start" in caplog.text
+    assert "imaging done" in caplog.text

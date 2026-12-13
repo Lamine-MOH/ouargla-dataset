@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import re
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import cv2
 import numpy as np
+from tqdm import tqdm
 
-from ouargla.ocr import OCRBackend, get_backend
+from ouargla.ocr import OCRBackend, get_backend, resolve_backend_name
+
+logger = logging.getLogger(__name__)
 
 SCAN_FIELDS = [
     "image_id",
@@ -36,13 +40,14 @@ SCAN_FIELDS = [
     "status",
 ]
 
-_BACKENDS: dict[str, OCRBackend] = {}
+_BACKENDS: dict[tuple[str, bool], OCRBackend] = {}
 
 
-def _cached_backend(name: str) -> OCRBackend:
-    if name not in _BACKENDS:
-        _BACKENDS[name] = get_backend(name)
-    return _BACKENDS[name]
+def _cached_backend(name: str, gpu: bool = False) -> OCRBackend:
+    key = (name, gpu)
+    if key not in _BACKENDS:
+        _BACKENDS[key] = get_backend(name, gpu=gpu)
+    return _BACKENDS[key]
 
 
 def load_templates(path: Path) -> dict:
@@ -215,6 +220,7 @@ def process_report(
     templates: dict,
     ocr_name: str,
     output_dir: Path,
+    ocr_gpu: bool = False,
 ) -> list[dict]:
     """Process one Optovue report and return one record per eye."""
     report_id = report["sha256"][:16]
@@ -256,7 +262,9 @@ def process_report(
     height = image.shape[0]
     band = image[0 : int(height * 0.14), :]
     band = cv2.resize(band, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    texts = [text for text, _score in _cached_backend(ocr_name).read(band)]
+    texts = [
+        text for text, _score in _cached_backend(ocr_name, ocr_gpu).read(band)
+    ]
     header = parse_header(texts)
 
     records = []
@@ -301,9 +309,14 @@ def process_report(
 
 
 def _worker(task: tuple) -> list[dict]:
-    report, raw_root, templates, ocr_name, output_dir = task
+    report, raw_root, templates, ocr_name, output_dir, ocr_gpu = task
     return process_report(
-        report, Path(raw_root), templates, ocr_name, Path(output_dir)
+        report,
+        Path(raw_root),
+        templates,
+        ocr_name,
+        Path(output_dir),
+        ocr_gpu=ocr_gpu,
     )
 
 
@@ -314,6 +327,49 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def _load_completed(path: Path, ocr_name: str) -> set[str]:
+    if not path.is_file():
+        return set()
+    completed = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if record.get("ocr_engine") == ocr_name and record.get("report_id"):
+            completed.add(record["report_id"])
+    return completed
+
+
+def _append_journal(handle, records: list[dict]) -> None:
+    for record in records:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    handle.flush()
+
+
+def _finalize_scans(path: Path) -> list[dict]:
+    by_image: dict[str, dict] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            by_image[record["image_id"]] = record
+    scans = list(by_image.values())
+    scans.sort(
+        key=lambda record: (
+            record.get("source_file", ""),
+            record.get("eye", ""),
+        )
+    )
+    return scans
 
 
 def select_reports(records: list[dict], device: str) -> list[dict]:
@@ -334,8 +390,12 @@ def run_imaging(
     templates_path: Path,
     device: str = "optovue",
     ocr_name: str = "auto",
+    ocr_gpu: bool = False,
     limit: int | None = None,
+    offset: int = 0,
     workers: int = 1,
+    resume: bool = False,
+    progress: bool = True,
 ) -> dict:
     """Extract metadata and crops for all Optovue reports in the manifest."""
     if not raw_root.is_dir():
@@ -350,27 +410,136 @@ def run_imaging(
         for line in manifest_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+    resolved_ocr = resolve_backend_name(ocr_name, gpu=ocr_gpu)
+    effective_gpu = ocr_gpu and resolved_ocr == "easyocr"
     reports = select_reports(records, device)
     reports.sort(key=lambda record: record["path"])
+    if offset:
+        reports = reports[offset:]
     if limit is not None:
         reports = reports[:limit]
 
     templates = load_templates(templates_path)
     output_dir.mkdir(parents=True, exist_ok=True)
+    journal_path = output_dir / "scans.jsonl"
 
-    tasks = [
-        (report, str(raw_root), templates, ocr_name, str(output_dir))
+    completed = _load_completed(journal_path, resolved_ocr) if resume else set()
+    pending = [
+        report
         for report in reports
+        if report["sha256"][:16] not in completed
     ]
-    if workers > 1 and len(tasks) > 1:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            grouped = list(pool.map(_worker, tasks))
-    else:
-        grouped = [_worker(task) for task in tasks]
+    skipped = len(reports) - len(pending)
+    logger.info(
+        "imaging start: total=%d pending=%d skipped=%d workers=%d ocr=%s gpu=%s",
+        len(reports),
+        len(pending),
+        skipped,
+        workers,
+        resolved_ocr,
+        effective_gpu,
+    )
 
-    scans = [record for group in grouped for record in group]
-    scans.sort(key=lambda record: (record["source_file"], record["eye"]))
+    failed = 0
+    processed = 0
+    run_scans = 0
+    run_crops = 0
+    mode = "a" if resume else "w"
 
+    with journal_path.open(mode, encoding="utf-8") as handle:
+        bar = tqdm(
+            total=len(pending),
+            desc="imaging",
+            unit="report",
+            disable=not progress,
+        )
+        if workers > 1 and len(pending) > 1:
+            tasks = [
+                (
+                    report,
+                    str(raw_root),
+                    templates,
+                    resolved_ocr,
+                    str(output_dir),
+                    effective_gpu,
+                )
+                for report in pending
+            ]
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                futures = {
+                    pool.submit(_worker, task): task[0] for task in tasks
+                }
+                for future in as_completed(futures):
+                    report = futures[future]
+                    try:
+                        group = future.result()
+                    except Exception as exc:  # noqa: BLE001
+                        failed += 1
+                        logger.error(
+                            "imaging failed: report=%s error=%s",
+                            report.get("sha256", "")[:16],
+                            exc,
+                        )
+                        bar.update(1)
+                        continue
+                    _append_journal(handle, group)
+                    processed += 1
+                    run_scans += len(group)
+                    run_crops += sum(int(row["n_crops"]) for row in group)
+                    bar.update(1)
+                    bar.set_postfix(
+                        scans=run_scans, crops=run_crops, failed=failed
+                    )
+                    if processed % 100 == 0:
+                        logger.info(
+                            "imaging progress: %d/%d reports, %d scans, "
+                            "%d crops, %d failed",
+                            processed,
+                            len(pending),
+                            run_scans,
+                            run_crops,
+                            failed,
+                        )
+        else:
+            for report in pending:
+                task = (
+                    report,
+                    str(raw_root),
+                    templates,
+                    resolved_ocr,
+                    str(output_dir),
+                    effective_gpu,
+                )
+                try:
+                    group = _worker(task)
+                except Exception as exc:  # noqa: BLE001
+                    failed += 1
+                    logger.error(
+                        "imaging failed: report=%s error=%s",
+                        report.get("sha256", "")[:16],
+                        exc,
+                    )
+                    bar.update(1)
+                    continue
+                _append_journal(handle, group)
+                processed += 1
+                run_scans += len(group)
+                run_crops += sum(int(row["n_crops"]) for row in group)
+                bar.update(1)
+                bar.set_postfix(scans=run_scans, crops=run_crops, failed=failed)
+                if processed % 100 == 0:
+                    logger.info(
+                        "imaging progress: %d/%d reports, %d scans, "
+                        "%d crops, %d failed",
+                        processed,
+                        len(pending),
+                        run_scans,
+                        run_crops,
+                        failed,
+                    )
+        bar.close()
+
+    scans = _finalize_scans(journal_path)
     _write_csv(output_dir / "scans.csv", SCAN_FIELDS, scans)
 
     statuses: dict[str, int] = {}
@@ -378,14 +547,28 @@ def run_imaging(
         statuses[record["status"]] = statuses.get(record["status"], 0) + 1
     summary = {
         "reports": len(reports),
+        "reports_completed": processed,
+        "reports_skipped": skipped,
+        "failed": failed,
         "scans": len(scans),
         "crops": sum(int(record["n_crops"]) for record in scans),
         "statuses": statuses,
         "output_dir": str(output_dir),
-        "ocr_engine": ocr_name,
+        "ocr_engine": resolved_ocr,
+        "ocr_gpu": effective_gpu,
+        "ocr_gpu_requested": ocr_gpu,
+        "resumed": resume,
     }
     (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
+    )
+    logger.info(
+        "imaging done: completed=%d skipped=%d failed=%d scans=%d crops=%d",
+        summary["reports_completed"],
+        summary["reports_skipped"],
+        summary["failed"],
+        summary["scans"],
+        summary["crops"],
     )
     return summary

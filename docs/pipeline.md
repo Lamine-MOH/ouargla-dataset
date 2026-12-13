@@ -35,6 +35,11 @@ For Optovue reports:
    B-scans, comparison thickness) using coordinates stored as fractions of the
    report size.
 6. Write one row per eye to `scans.csv` and save crops per image.
+- Journal each completed report to `scans.jsonl`. `--resume` skips completed
+  reports; failed reports are not journaled and are retried.
+- `--offset` and `--limit` select a slice of the report list.
+- `--progress` shows a progress bar; use `--no-progress` for log files.
+- `--ocr-gpu` uses EasyOCR on CUDA. RapidOCR is CPU-only and ignores the flag.
 
 Topcon and perimetry templates are added for v2.
 
@@ -81,7 +86,7 @@ Image redaction for scanned records is a v2 task.
 ```bash
 uv run ouargla inventory  --raw raw --snapshot YYYY-MM-DD
 uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-dir clinical
-uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr
+uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr --workers 8 --resume
 uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits.csv --output-dir links
 uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
 uv run ouargla assemble   --deid deid --output-dir release --version v1.0 --snapshot YYYY-MM-DD
@@ -91,6 +96,8 @@ uv run ouargla qc         --release release --output-dir qc
 ## Dependencies
 
 - OCR: RapidOCR (default, CPU) or EasyOCR (`--ocr easyocr`).
+- GPU OCR: `--ocr easyocr --ocr-gpu` requires the `easyocr` extra and a
+  CUDA-enabled PyTorch build.
 - Image processing: OpenCV, NumPy, Pillow.
 - Data: CSV and JSON outputs; pandas/Pydantic for later stages.
 - Packaging: `pyproject.toml`, managed with `uv`. OCR is an optional extra
