@@ -4,8 +4,9 @@
 
 - `manifest.jsonl` records every file with SHA-256, modality, device, collection,
   snapshot, and duplicate reference.
-- `checksums.sha256` covers each released archive.
-- Re-running the pipeline on the same manifest reproduces the same tables.
+- `checksums.sha256` covers the tables, metadata files, and image crops.
+- Re-running the pipeline on the same manifest and salt reproduces the same
+  identifiers and tables.
 
 ## Environment
 
@@ -21,21 +22,23 @@ uv run ouargla --help
 
 - `src/ouargla/` layout, installable as a package.
 - CLI entry point `ouargla`.
-- The version is written to every output table.
+- `release.json` records the version, snapshot, tier, seed, counts, coverage,
+  task definitions, and link window.
 
 ## Documentation artifacts
 
-- `datasheet.md`: motivation, composition, collection, preprocessing, uses,
-  distribution, maintenance.
+- `datasheet.md`: motivation, composition, tasks, collection, preprocessing,
+  uses, distribution, maintenance, limitations.
 - `croissant.json`: Croissant metadata.
-- `labels_dictionary.csv`: label definitions and mappings.
-- `CHANGELOG.md`: per-release changes.
+- `release.json`: machine-readable release metadata.
+- `checksums.sha256`: integrity manifest.
 
 ## Splits
 
 - `splits.csv` is generated once per release.
-- Splits are patient-level and stratified.
-- Random seeds are recorded.
+- Splits are patient-level and multi-label stratified.
+- One shared split drives the scan-level and patient-level task views.
+- Random seeds and split fractions are recorded in `release.json`.
 
 ## Testing
 

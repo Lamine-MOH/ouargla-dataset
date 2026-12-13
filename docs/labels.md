@@ -26,6 +26,7 @@ distinguish them.
 
 - DR proliferative / non-proliferative and DME are recoverable from the text
   through the `RDP` and `RDNP` codes.
+- Non-proliferative DR support is small. Treat staging results as limited.
 - Glaucoma presence and suspicion are recoverable.
 - Glaucoma severity is not available in the text for v1. Staging requires
   clinical grading, which is not recorded. Severity is out of scope.
@@ -49,11 +50,15 @@ Unlabelled diagnosis strings are written to `unmapped_diagnoses.csv` for review.
 ## Linking labels to scans
 
 - Read the consultation dates and the scan date from the report.
-- Match each scan to the nearest visit within a window (default 7 days).
-- If several visits fall in the window, take the union of their labels and
-  record the ambiguity.
-- Scans with no matching visit are kept with `label_status = unlinked` and are
-  excluded from supervised benchmarks.
+- Match each scan to the nearest visit within a window. The pipeline default is
+  7 days; the release uses 30 days.
+- Prefer a labelled visit, then the nearest visit, then the latest visit.
+- `linked` records that a visit was found. `has_label` records that the linked
+  visit has labels. A scan can be linked to an unlabelled visit.
+- Scans without a label are kept with `has_label = false` and are excluded from
+  supervised benchmarks.
+- Reported label coverage is lower than linked coverage. Widen the window for
+  sensitivity analysis and report both.
 
 ## Label quality
 

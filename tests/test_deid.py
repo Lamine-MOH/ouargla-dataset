@@ -213,12 +213,14 @@ def test_run_deid(tmp_path):
     assert "doctor" not in visits[0]
     assert visits[0]["patient_id"] == new_patient
     new_visit = visits[0]["visit_id"]
-    assert new_visit.startswith(new_patient)
-    assert new_visit.endswith("|2024-01-01|CONSULTA|0000")
+    assert len(new_visit) == 16
+    assert new_visit != VISIT
+    assert "2024-01-01" not in new_visit
     assert "[redacted]" in visits[0]["diagnosis_raw"]
     assert "0123456789" not in visits[0]["diagnosis_raw"]
     assert "[redacted]" in visits[0]["conduct"]
     assert "0667" not in visits[0]["conduct"]
+    assert visits[0]["release_tier"] == "public"
 
     diagnoses = _read(output / "diagnoses.csv")
     assert diagnoses[0]["visit_id"] == new_visit
@@ -232,3 +234,4 @@ def test_run_deid(tmp_path):
     deid_links = _read(output / "links.csv")
     assert deid_links[0]["patient_id"] == new_patient
     assert deid_links[0]["visit_id"] == new_visit
+    assert deid_links[0]["release_tier"] == "public"

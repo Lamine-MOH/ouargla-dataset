@@ -173,6 +173,9 @@ def test_process_report(tmp_path, monkeypatch):
     assert all(record["status"] == "ok" for record in records)
     assert all(record["n_crops"] == 1 for record in records)
     assert all(record["setting"] == "macula-radial-12" for record in records)
+    assert all(
+        record["crop_dir"].startswith("crops/") for record in records
+    )
 
 
 class FakeBackend:
@@ -354,6 +357,61 @@ def test_run_imaging_retries_failures_on_resume(tmp_path, monkeypatch):
     assert second["reports_completed"] == 1
     assert second["failed"] == 0
     assert second["scans"] == 2
+
+
+def test_run_imaging_redo_no_template(tmp_path, monkeypatch):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+    templates.write_text(
+        json.dumps(
+            {
+                "settings": {
+                    "macula-radial-12": {"single": {"OS": {}}}
+                }
+            }
+        )
+    )
+    output = tmp_path / "imaging"
+
+    first = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=1,
+        progress=False,
+    )
+    assert first["statuses"] == {"no_template": 1}
+
+    templates.write_text(
+        json.dumps(
+            {
+                "settings": {
+                    "macula-radial-12": {
+                        "single": {"OS": {"region": [0.1, 0.1, 0.5, 0.5]}}
+                    }
+                }
+            }
+        )
+    )
+    second = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=1,
+        resume=True,
+        redo_no_template=True,
+        progress=False,
+    )
+    assert second["reports_completed"] == 1
+    assert second["statuses"] == {"ok": 1}
+    with (output / "scans.csv").open() as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows[0]["status"] == "ok"
+    assert rows[0]["crop_dir"].startswith("crops/")
 
 
 def test_run_imaging_logs_start_and_end(tmp_path, monkeypatch, caplog):

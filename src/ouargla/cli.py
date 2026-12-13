@@ -77,6 +77,7 @@ def _run_imaging(args: argparse.Namespace) -> int:
             offset=args.offset,
             workers=args.workers,
             resume=args.resume,
+            redo_no_template=args.redo_no_template,
             progress=args.progress,
         )
     except (FileNotFoundError, ValueError) as exc:
@@ -99,13 +100,17 @@ def _run_link(args: argparse.Namespace) -> int:
             Path(args.clinical),
             Path(args.output_dir),
             window_days=args.window_days,
+            require_label=args.require_label,
         )
     except FileNotFoundError as exc:
         print(f"error: {exc}")
         return 1
 
     print(
-        "scans={scans} linked={linked} unlinked={unlinked}".format(**summary)
+        "scans={scans} linked={linked} unlinked={unlinked} "
+        "labelled={labelled} unlabelled_linked={unlabelled_linked}".format(
+            **summary
+        )
     )
     print(f"output: {summary['output_dir']}")
     return 0
@@ -121,6 +126,7 @@ def _run_deid(args: argparse.Namespace) -> int:
             tier=args.tier,
             salt_env=args.salt_env,
             copy_crops=args.copy_crops,
+            crops_root=Path(args.crops_root) if args.crops_root else None,
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}")
@@ -129,7 +135,9 @@ def _run_deid(args: argparse.Namespace) -> int:
     print(
         "patients={patients} visits={visits} diagnoses={diagnoses} "
         "scans={scans} links={links} redactions={redactions} "
-        "copied_crops={copied_crops}".format(**summary)
+        "copied_crops={copied_crops} missing_crops={missing_crops}".format(
+            **summary
+        )
     )
     print(f"output: {summary['output_dir']}")
     return 0
@@ -148,6 +156,9 @@ def _run_assemble(args: argparse.Namespace) -> int:
             test_fraction=args.test_fraction,
             parquet=args.parquet,
             copy_images=not args.no_copy_images,
+            images_root=Path(args.images_root) if args.images_root else None,
+            metadata_only=args.metadata_only,
+            link_window_days=args.link_window_days,
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}")
@@ -155,7 +166,9 @@ def _run_assemble(args: argparse.Namespace) -> int:
 
     print(
         "version={version} tier={tier} patients={patients} visits={visits} "
-        "diagnoses={diagnoses} scans={scans} links={links}".format(**summary)
+        "diagnoses={diagnoses} scans={scans} links={links} images={images} "
+        "scans_with_images={scans_with_images} "
+        "image_label_scans={image_label_scans}".format(**summary)
     )
     print(f"output: {summary['output_dir']}")
     return 0
@@ -167,6 +180,7 @@ def _run_qc(args: argparse.Namespace) -> int:
             Path(args.release),
             Path(args.output_dir),
             verify_checksums=args.verify_checksums,
+            metadata_only=args.metadata_only,
         )
     except FileNotFoundError as exc:
         print(f"error: {exc}")
@@ -225,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     imaging.add_argument("--offset", type=int, default=0)
     imaging.add_argument("--workers", type=int, default=1)
     imaging.add_argument("--resume", action="store_true")
+    imaging.add_argument("--redo-no-template", action="store_true")
     imaging.add_argument(
         "--progress", action=argparse.BooleanOptionalAction, default=True
     )
@@ -235,6 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     link.add_argument("--clinical", default="clinical/visits.csv")
     link.add_argument("--output-dir", default="links")
     link.add_argument("--window-days", type=int, default=7)
+    link.add_argument("--require-label", action="store_true")
     link.set_defaults(func=_run_link)
 
     deid = subparsers.add_parser("deid", help=COMMANDS["deid"])
@@ -245,6 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
     deid.add_argument("--tier", default="internal", choices=["public", "internal"])
     deid.add_argument("--salt-env", default="OUARGLA_DEID_SALT")
     deid.add_argument("--copy-crops", action="store_true")
+    deid.add_argument("--crops-root", default="")
     deid.set_defaults(func=_run_deid)
 
     assemble = subparsers.add_parser("assemble", help=COMMANDS["assemble"])
@@ -258,12 +275,16 @@ def build_parser() -> argparse.ArgumentParser:
     assemble.add_argument("--test-fraction", type=float, default=0.2)
     assemble.add_argument("--parquet", action="store_true")
     assemble.add_argument("--no-copy-images", action="store_true")
+    assemble.add_argument("--images-root", default="")
+    assemble.add_argument("--metadata-only", action="store_true")
+    assemble.add_argument("--link-window-days", type=int, default=None)
     assemble.set_defaults(func=_run_assemble)
 
     qc = subparsers.add_parser("qc", help=COMMANDS["qc"])
     qc.add_argument("--release", default="release")
     qc.add_argument("--output-dir", default="qc")
     qc.add_argument("--verify-checksums", action="store_true")
+    qc.add_argument("--metadata-only", action="store_true")
     qc.set_defaults(func=_run_qc)
 
     return parser

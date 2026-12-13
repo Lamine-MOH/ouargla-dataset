@@ -22,7 +22,7 @@ access terms will be announced at release.
 ```
 .
 ├─ docs/        # public documentation
-├─ src/ouargla/ # extraction pipeline (in progress)
+├─ src/ouargla/ # extraction pipeline
 ├─ configs/     # layout templates and label mappings
 └─ tests/       # tests
 ```

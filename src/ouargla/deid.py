@@ -35,6 +35,7 @@ VISIT_FIELDS = [
     "iop_od",
     "iop_os",
     "source",
+    "release_tier",
 ]
 DIAGNOSIS_FIELDS = [
     "visit_id",
@@ -43,6 +44,7 @@ DIAGNOSIS_FIELDS = [
     "diagnosis_raw",
     "label",
     "source",
+    "release_tier",
 ]
 SCAN_FIELDS = [
     "image_id",
@@ -71,6 +73,9 @@ LINK_FIELDS = [
     "delta_days",
     "diagnosis_norm",
     "linked",
+    "has_label",
+    "link_status",
+    "release_tier",
 ]
 
 
@@ -116,9 +121,8 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
             writer.writerow({field: row.get(field, "") for field in fields})
 
 
-def _remap_visit_id(old: str, patient_id: str) -> str:
-    parts = old.split("|", 1)
-    return f"{patient_id}|{parts[1]}" if len(parts) == 2 else patient_id
+def _remap_visit_id(old: str, patient_id: str, hash_id: Callable[[str], str]) -> str:
+    return hash_id(f"{patient_id}|{old}")
 
 
 def run_deid(
@@ -130,6 +134,7 @@ def run_deid(
     salt: str | None = None,
     salt_env: str = SALT_ENV,
     copy_crops: bool = False,
+    crops_root: Path | None = None,
 ) -> dict:
     """Write de-identified tables and optionally copy crops."""
     if tier not in {"public", "internal"}:
@@ -157,7 +162,9 @@ def run_deid(
     visit_map: dict[str, str] = {}
     for row in visits:
         old = row["visit_id"]
-        visit_map[old] = _remap_visit_id(old, patient_map[row["patient_id"]])
+        visit_map[old] = _remap_visit_id(
+            old, patient_map[row["patient_id"]], hash_id
+        )
 
     redactions = 0
     deid_patients = [
@@ -189,6 +196,7 @@ def run_deid(
                 "iop_od": row.get("iop_od", ""),
                 "iop_os": row.get("iop_os", ""),
                 "source": row.get("source", ""),
+                "release_tier": tier,
             }
         )
 
@@ -204,18 +212,30 @@ def run_deid(
                 "diagnosis_raw": diagnosis,
                 "label": row.get("label", ""),
                 "source": row.get("source", ""),
+                "release_tier": tier,
             }
         )
 
     deid_scans = []
     copied = 0
+    missing_crops = 0
     for row in scans:
         crop_dir = row.get("crop_dir", "")
         release_crop_dir = f"images/{row['image_id']}" if crop_dir else ""
         if copy_crops and crop_dir:
-            source = Path(crop_dir)
-            destination = output_dir / release_crop_dir
-            if source.is_dir():
+            candidates = [Path(crop_dir)]
+            if crops_root is not None:
+                candidates.extend(
+                    [crops_root / crop_dir, crops_root / Path(crop_dir).name]
+                )
+            source = next(
+                (candidate for candidate in candidates if candidate.is_dir()),
+                None,
+            )
+            if source is None:
+                missing_crops += 1
+            else:
+                destination = output_dir / release_crop_dir
                 destination.mkdir(parents=True, exist_ok=True)
                 for item in source.iterdir():
                     if item.is_file():
@@ -243,6 +263,17 @@ def run_deid(
 
     deid_links = []
     for row in links:
+        has_label = row.get("has_label", "")
+        if has_label == "":
+            has_label = bool(row.get("diagnosis_norm", ""))
+        link_status = row.get("link_status", "")
+        if not link_status:
+            if str(row.get("linked", "")).lower() != "true":
+                link_status = "unlinked"
+            else:
+                link_status = (
+                    "linked_labelled" if has_label else "linked_unlabelled"
+                )
         deid_links.append(
             {
                 "image_id": row.get("image_id", ""),
@@ -254,6 +285,9 @@ def run_deid(
                 "delta_days": row.get("delta_days", ""),
                 "diagnosis_norm": row.get("diagnosis_norm", ""),
                 "linked": row.get("linked", ""),
+                "has_label": has_label,
+                "link_status": link_status,
+                "release_tier": tier,
             }
         )
 
@@ -272,6 +306,7 @@ def run_deid(
         "links": len(deid_links),
         "redactions": redactions,
         "copied_crops": copied,
+        "missing_crops": missing_crops,
         "release_tier": tier,
         "output_dir": str(output_dir),
     }

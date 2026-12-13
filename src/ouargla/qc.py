@@ -54,10 +54,16 @@ def run_qc(
     release_dir: Path,
     output_dir: Path,
     verify_checksums: bool = False,
+    metadata_only: bool = False,
 ) -> dict:
     """Run structural checks and write JSON and Markdown reports."""
     if not release_dir.is_dir():
         raise FileNotFoundError(f"release directory not found: {release_dir}")
+
+    release_meta = {}
+    release_path = release_dir / "release.json"
+    if release_path.is_file():
+        release_meta = json.loads(release_path.read_text(encoding="utf-8"))
 
     tables: dict[str, list[dict]] = {}
     checks: list[dict] = []
@@ -140,18 +146,58 @@ def run_qc(
         )
     )
 
+    crop_rows = [row for row in scans if row.get("crop_dir")]
     missing_images = sum(
-        1
-        for row in scans
-        if row.get("crop_dir") and not (release_dir / row["crop_dir"]).is_dir()
+        1 for row in crop_rows if not (release_dir / row["crop_dir"]).is_dir()
+    )
+    images_expected = not metadata_only and release_meta.get(
+        "images_included", True
     )
     checks.append(
         _check(
             "scans.images_present",
-            "error" if missing_images else "ok",
+            "error" if images_expected and missing_images else "ok",
             f"{missing_images} missing crop directories",
         )
     )
+    checks.append(
+        _check(
+            "scans.image_coverage",
+            "warn"
+            if len(crop_rows) < len(scans) or missing_images
+            else "ok",
+            f"{len(crop_rows)}/{len(scans)} scans with crop directories, "
+            f"{missing_images} missing",
+        )
+    )
+
+    blank_crops = 0
+    checked_crops = 0
+    for row in crop_rows:
+        directory = release_dir / row["crop_dir"]
+        if not directory.is_dir():
+            continue
+        for path in directory.rglob("*"):
+            if path.is_file():
+                checked_crops += 1
+                if path.stat().st_size < 5000:
+                    blank_crops += 1
+    checks.append(
+        _check(
+            "scans.blank_crops",
+            "warn" if blank_crops else "ok",
+            f"{blank_crops} files under 5 KB out of {checked_crops}",
+        )
+    )
+
+    if "images_included" in release_meta:
+        checks.append(
+            _check(
+                "release.images_included",
+                "ok" if release_meta["images_included"] or metadata_only else "warn",
+                str(release_meta["images_included"]),
+            )
+        )
 
     for table, rows in tables.items():
         if not rows:
@@ -170,12 +216,29 @@ def run_qc(
         )
 
     linked = sum(1 for row in links if row.get("linked", "").lower() == "true")
-    labelled = sum(1 for row in links if row.get("diagnosis_norm"))
+    labelled = sum(
+        1
+        for row in links
+        if row.get("diagnosis_norm")
+        or row.get("has_label", "").lower() == "true"
+    )
+    image_ids = {row["image_id"] for row in crop_rows}
+    image_label = sum(
+        1
+        for row in links
+        if row["image_id"] in image_ids
+        and (
+            row.get("diagnosis_norm")
+            or row.get("has_label", "").lower() == "true"
+        )
+    )
+    label_ratio = labelled / len(links) if links else 1.0
     checks.append(
         _check(
             "links.coverage",
-            "ok",
-            f"{linked}/{len(links)} linked, {labelled} with labels",
+            "warn" if label_ratio < 0.8 else "ok",
+            f"{linked}/{len(links)} linked, {labelled} with labels, "
+            f"{image_label} with image and label",
         )
     )
     checks.append(
@@ -183,6 +246,56 @@ def run_qc(
             "diagnoses.labels",
             "ok",
             json.dumps(Counter(row.get("label", "") for row in diagnoses)),
+        )
+    )
+
+    eligible_multilabel = sum(
+        1
+        for row in splits
+        if row.get("eligible_multilabel", "").lower() == "true"
+    )
+    eligible_singlelabel = sum(
+        1
+        for row in splits
+        if row.get("eligible_singlelabel", "").lower() == "true"
+    )
+    missing_latest = sum(
+        1
+        for row in splits
+        if row.get("eligible_singlelabel", "").lower() == "true"
+        and not row.get("latest_image_id")
+    )
+    checks.append(
+        _check(
+            "splits.eligibility",
+            "error" if missing_latest else "ok",
+            f"multilabel={eligible_multilabel}, "
+            f"singlelabel={eligible_singlelabel}, "
+            f"missing latest image={missing_latest}",
+        )
+    )
+
+    patient_labels: dict[str, set[str]] = {}
+    for row in diagnoses:
+        label = row.get("label", "")
+        if label:
+            patient_labels.setdefault(row["patient_id"], set()).add(label)
+    split_of = {row["patient_id"]: row.get("split", "") for row in splits}
+    support: dict[str, Counter] = {}
+    for patient_id, labels in patient_labels.items():
+        split = split_of.get(patient_id, "")
+        for label in labels:
+            support.setdefault(label, Counter())[split] += 1
+    weak = {
+        label: dict(counts)
+        for label, counts in support.items()
+        if sum(counts.values()) >= 3 and counts.get("train", 0) == 0
+    }
+    checks.append(
+        _check(
+            "splits.label_support",
+            "warn" if weak else "ok",
+            json.dumps(weak),
         )
     )
 
@@ -203,6 +316,7 @@ def run_qc(
         "errors": errors,
         "warnings": warnings,
         "counts": {table: len(rows) for table, rows in tables.items()},
+        "coverage": release_meta.get("coverage", {}),
         "checks": checks,
     }
 

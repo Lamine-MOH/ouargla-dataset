@@ -301,7 +301,7 @@ def process_report(
                 "focus": details["focus"],
                 "axial": details["axial"],
                 "n_crops": len(paths),
-                "crop_dir": str(crop_dir) if paths else "",
+                "crop_dir": (Path("crops") / image_id).as_posix() if paths else "",
                 "status": status,
             }
         )
@@ -329,10 +329,10 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
             writer.writerow({field: row.get(field, "") for field in fields})
 
 
-def _load_completed(path: Path, ocr_name: str) -> set[str]:
+def _load_completed(path: Path, ocr_name: str) -> dict[str, list[str]]:
     if not path.is_file():
-        return set()
-    completed = set()
+        return {}
+    completed: dict[str, list[str]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
@@ -341,8 +341,19 @@ def _load_completed(path: Path, ocr_name: str) -> set[str]:
         except json.JSONDecodeError:
             continue
         if record.get("ocr_engine") == ocr_name and record.get("report_id"):
-            completed.add(record["report_id"])
+            completed.setdefault(record["report_id"], []).append(
+                record.get("status", "")
+            )
     return completed
+
+
+def _normalize_crop_dir(value: str) -> str:
+    if not value:
+        return ""
+    path = Path(value)
+    if path.is_absolute():
+        return (Path("crops") / path.name).as_posix()
+    return path.as_posix()
 
 
 def _append_journal(handle, records: list[dict]) -> None:
@@ -361,6 +372,7 @@ def _finalize_scans(path: Path) -> list[dict]:
                 record = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            record["crop_dir"] = _normalize_crop_dir(record.get("crop_dir", ""))
             by_image[record["image_id"]] = record
     scans = list(by_image.values())
     scans.sort(
@@ -395,6 +407,7 @@ def run_imaging(
     offset: int = 0,
     workers: int = 1,
     resume: bool = False,
+    redo_no_template: bool = False,
     progress: bool = True,
 ) -> dict:
     """Extract metadata and crops for all Optovue reports in the manifest."""
@@ -423,12 +436,21 @@ def run_imaging(
     output_dir.mkdir(parents=True, exist_ok=True)
     journal_path = output_dir / "scans.jsonl"
 
-    completed = _load_completed(journal_path, resolved_ocr) if resume else set()
-    pending = [
-        report
-        for report in reports
-        if report["sha256"][:16] not in completed
-    ]
+    completed = _load_completed(journal_path, resolved_ocr) if resume else {}
+    pending = []
+    for report in reports:
+        report_id = report["sha256"][:16]
+        statuses = completed.get(report_id, [])
+        skip = report_id in completed
+        if (
+            skip
+            and redo_no_template
+            and statuses
+            and all(status == "no_template" for status in statuses)
+        ):
+            skip = False
+        if not skip:
+            pending.append(report)
     skipped = len(reports) - len(pending)
     logger.info(
         "imaging start: total=%d pending=%d skipped=%d workers=%d ocr=%s gpu=%s",
@@ -558,6 +580,7 @@ def run_imaging(
         "ocr_gpu": effective_gpu,
         "ocr_gpu_requested": ocr_gpu,
         "resumed": resume,
+        "redo_no_template": redo_no_template,
     }
     (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n",

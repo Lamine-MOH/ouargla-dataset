@@ -18,6 +18,8 @@ LINK_FIELDS = [
     "delta_days",
     "diagnosis_norm",
     "linked",
+    "has_label",
+    "link_status",
 ]
 
 
@@ -38,8 +40,9 @@ def link_scans(
     visits_path: Path,
     output_dir: Path,
     window_days: int = 7,
+    require_label: bool = False,
 ) -> dict:
-    """Attach the nearest labelled visit to each scan, if one exists."""
+    """Attach the nearest visit to each scan, preferring labelled visits."""
     if not scans_path.is_file():
         raise FileNotFoundError(f"scans not found: {scans_path}")
     if not visits_path.is_file():
@@ -64,14 +67,17 @@ def link_scans(
                 delta = abs((scan_date - visit_date).days)
                 if delta > window_days:
                     continue
-                labelled = 0 if visit.get("diagnosis_norm") else 1
-                key = (labelled, delta, -visit_date.toordinal())
+                has_label = bool(visit.get("diagnosis_norm"))
+                if require_label and not has_label:
+                    continue
+                key = (0 if has_label else 1, delta, -visit_date.toordinal())
                 if best_key is None or key < best_key:
                     best_key = key
                     best = (visit_date, visit, delta)
 
         if best is not None:
             visit_date, visit, delta = best
+            has_label = bool(visit.get("diagnosis_norm"))
             links.append(
                 {
                     "image_id": scan["image_id"],
@@ -83,6 +89,10 @@ def link_scans(
                     "delta_days": delta,
                     "diagnosis_norm": visit.get("diagnosis_norm", ""),
                     "linked": True,
+                    "has_label": has_label,
+                    "link_status": (
+                        "linked_labelled" if has_label else "linked_unlabelled"
+                    ),
                 }
             )
         else:
@@ -97,6 +107,8 @@ def link_scans(
                     "delta_days": "",
                     "diagnosis_norm": "",
                     "linked": False,
+                    "has_label": False,
+                    "link_status": "unlinked",
                 }
             )
 
@@ -108,11 +120,15 @@ def link_scans(
             writer.writerow({field: link.get(field, "") for field in LINK_FIELDS})
 
     linked = sum(1 for link in links if link["linked"])
+    labelled = sum(1 for link in links if link["has_label"])
     summary = {
         "scans": len(links),
         "linked": linked,
         "unlinked": len(links) - linked,
+        "labelled": labelled,
+        "unlabelled_linked": linked - labelled,
         "window_days": window_days,
+        "require_label": require_label,
         "output_dir": str(output_dir),
     }
     (output_dir / "link_summary.json").write_text(

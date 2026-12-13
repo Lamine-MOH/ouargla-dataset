@@ -1,89 +1,142 @@
 # Dataset Schema
 
-The released dataset is a set of flat tables (CSV or Parquet) plus a JSON
-manifest and image folders.
+The release is a set of flat tables (CSV, with optional Parquet), image folders,
+and metadata files.
 
 ```
-patient -> visit (date) -> eye (OD/OS) -> scan (setting) -> B-scan crop
+patient -> visit -> scan -> eye -> crop
 ```
 
-Diagnoses are recorded per visit and inherited by the scans of that visit.
-Labels are multi-label.
+Diagnoses are recorded per visit. A scan receives the labels of the linked
+visit. Labels are multi-label and stored as semicolon-separated values.
 
 ## `patients.csv`
 
-| Column | Type | Description |
-|---|---|---|
-| `patient_id` | string | Hashed identifier |
-| `sex` | enum | `M`, `F`, `U` |
-| `birth_year` | int | Year only |
-| `age_at_first_scan` | int | Derived |
-| `region` | string | Wilaya only |
-| `collection` | string | Source collection tag |
+| Column | Description |
+|---|---|
+| `patient_id` | Salted hash |
+| `sex` | `M`, `F`, or `U` |
+| `birth_year` | Year only |
+| `collection` | Source collection tag |
+| `release_tier` | `internal` or `public` |
 
 ## `visits.csv`
 
-| Column | Type | Description |
-|---|---|---|
-| `visit_id` | string | Patient + date + service |
-| `patient_id` | string | FK to patients |
-| `date` | date | ISO 8601 |
-| `service` | enum | `DR`, `Glaucoma` |
-| `diagnosis_raw` | string | Original Spanish or French string |
-| `diagnosis_norm` | list[string] | Normalised labels |
-| `icd10` | list[string] | Optional mapping |
-| `iop_od`, `iop_os` | float | Intra-ocular pressure (mmHg) |
-| `va_od`, `va_os` | float or string | Visual acuity |
-| `glaucoma_type` | string | Optional |
+| Column | Description |
+|---|---|
+| `visit_id` | Salted hash |
+| `patient_id` | FK to patients |
+| `date` | ISO 8601 |
+| `time` | `HH:MM:SS`, may be empty |
+| `event_type` | Consultation type |
+| `diagnosis_raw` | Original Spanish or French text |
+| `diagnosis_norm` | Semicolon-separated labels |
+| `conduct` | Treatment text |
+| `iop_od`, `iop_os` | Intra-ocular pressure, mostly empty |
+| `source` | `consultas`, `archivo`, or `consulta` |
+| `release_tier` | `internal` or `public` |
 
-## `images.csv`
+## `diagnoses.csv`
 
-| Column | Type | Description |
-|---|---|---|
-| `image_id` | string | Stable hash of the source file |
-| `patient_id` | string | FK |
-| `visit_id` | string | FK, null if unlinked |
-| `eye` | enum | `OD`, `OS`, `OU` |
-| `device` | string | `optovue`, `topcon` |
-| `setting` | string | `macula-radial-12`, `macula-line` |
-| `scan_date` | date | From report OCR |
-| `scan_time` | time | From report OCR |
-| `serial_number` | string | From report OCR |
-| `ssi` | float | Signal strength index |
-| `focus`, `axial` | float | From report OCR |
-| `central_thickness_um` | float | Numeric value from map or graph |
-| `quality_flag` | enum | `ok`, `blur`, `missing`, `duplicate` |
-| `source_file` | path | Relative path in the release |
-| `crop_path` | path | Relative path of the B-scan crop |
+| Column | Description |
+|---|---|
+| `visit_id` | FK to visits |
+| `patient_id` | FK to patients |
+| `date` | ISO 8601 |
+| `diagnosis_raw` | Original text |
+| `label` | One normalised label |
+| `source` | Source table |
+| `release_tier` | `internal` or `public` |
 
-## `manifest.jsonl`
+## `scans.csv`
 
-One object per released file:
+| Column | Description |
+|---|---|
+| `image_id` | Stable scan identifier |
+| `report_id` | Report identifier |
+| `patient_id` | FK to patients |
+| `collection` | Source collection tag |
+| `eye` | `OD` or `OS` |
+| `layout` | `both`, `single`, or `unknown` |
+| `setting` | `macula-radial-12`, `macula-line`, or `macula-map-X-Y` |
+| `scan_date` | From report OCR |
+| `scan_time` | From report OCR |
+| `ssi` | Signal strength index |
+| `focus` | From report OCR |
+| `axial` | Axial length mode |
+| `n_crops` | Number of saved crops |
+| `crop_dir` | `images/<image_id>`, empty when no crops exist |
+| `release_tier` | `internal` or `public` |
 
-```json
-{"sha256": "...", "path": "collection/service/patient_hash/image_id.jpg",
- "modality": "oct", "device": "optovue", "collection": "collection_tag",
- "collection_snapshot": "YYYY-MM-DD", "duplicate_of": null}
-```
+## `links.csv`
+
+| Column | Description |
+|---|---|
+| `image_id` | FK to scans |
+| `patient_id` | FK to patients |
+| `eye` | `OD` or `OS` |
+| `scan_date` | Scan date |
+| `visit_id` | Linked visit, empty when unlinked |
+| `visit_date` | Linked visit date |
+| `delta_days` | Absolute day difference |
+| `diagnosis_norm` | Labels from the linked visit, may be empty |
+| `linked` | A visit was found within the window |
+| `has_label` | The linked visit has at least one label |
+| `link_status` | `linked_labelled`, `linked_unlabelled`, or `unlinked` |
+| `release_tier` | `internal` or `public` |
+
+`linked` and `has_label` differ. A scan can be linked to an unlabelled visit.
 
 ## `splits.csv`
+
+Patient-level, shared by both task views. No patient appears in more than one
+split.
 
 | Column | Description |
 |---|---|
 | `patient_id` | Split unit |
-| `split` | `train`, `val`, `test` |
-| `stratum` | Primary label and service |
+| `split` | `train`, `val`, or `test` |
+| `stratum` | Primary label, retained for compatibility |
+| `primary_label` | Highest-priority patient label |
+| `label_set` | Semicolon-separated patient labels |
+| `latest_image_id` | Latest scan with crops, input for the patient task |
+| `eligible_multilabel` | Patient has an image and a label |
+| `eligible_singlelabel` | Patient has a primary label and an image |
+| `rare` | Patient has a label with fewer than 3 patients |
+
+## `images/`
+
+One directory per scan with crops: `images/<image_id>/`. File names identify
+the region, for example `SLO-Fundus.png`, `Thickness-Map.png`,
+`Thickness-Graph.png`, and `HD-B-scans.png`. Region sets differ by setting.
+
+## `manifest.jsonl`
+
+One object per scanned raw file:
+
+```json
+{"sha256": "...", "path": "collection/service/patient_folder/file.jpg",
+ "size_bytes": 0, "modality": "optovue_oct", "device": "optovue",
+ "file_type": "jpg", "collection": "collection_tag", "service": "DR",
+ "patient_folder": "id", "collection_snapshot": "YYYY-MM-DD",
+ "duplicate_of": null}
+```
+
+## `release.json`
+
+Release metadata: version, snapshot, tier, seed, split fractions, counts,
+coverage, label counts, task counts, rare labels, and link window.
 
 ## Auxiliary files
 
-- `labels_dictionary.csv`: label definitions and mappings.
-- `diagnosis_mapping.csv`: raw diagnosis to normalised labels.
 - `datasheet.md`: dataset datasheet.
 - `croissant.json`: Croissant metadata.
-- `checksums.sha256`: release integrity.
+- `checksums.sha256`: integrity for tables, metadata, and images.
+- `release.json`: release metadata.
 
 ## Identifiers
 
-Patient identifiers are replaced with salted SHA-256 hashes. The salt is not
-distributed. File names in the release use `image_id`. Direct identifiers are
-removed from text and redacted in images.
+Patient and visit identifiers are replaced with salted hashes. The salt is not
+distributed. Direct identifiers are removed from tables. Report crops exclude
+the report header. Image redaction for scanned paper records is not implemented
+in v1. Public release requires a separate text and image review.

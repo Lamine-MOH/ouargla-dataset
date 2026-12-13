@@ -1,5 +1,6 @@
 import csv
 import json
+import shutil
 
 from ouargla.assemble import run_assemble
 
@@ -183,9 +184,14 @@ def test_run_assemble(tmp_path):
     assert len({row["patient_id"] for row in splits}) == 6
     assert {row["split"] for row in splits} == {"train", "val", "test"}
 
-    strata = {row["patient_id"]: row["stratum"] for row in splits}
-    assert strata["p1"] == "glaucoma"
-    assert strata["p4"] == "dr"
+    by_id = {row["patient_id"]: row for row in splits}
+    assert by_id["p1"]["stratum"] == "glaucoma"
+    assert by_id["p4"]["stratum"] == "dr"
+    assert by_id["p1"]["primary_label"] == "glaucoma"
+    assert by_id["p1"]["label_set"] == "glaucoma"
+    assert by_id["p1"]["latest_image_id"] == "img1"
+    assert by_id["p1"]["eligible_multilabel"] == "True"
+    assert by_id["p1"]["eligible_singlelabel"] == "True"
 
     checksums = (output / "checksums.sha256").read_text()
     assert "patients.csv" in checksums
@@ -201,3 +207,46 @@ def test_run_assemble(tmp_path):
 
     croissant = json.loads((output / "croissant.json").read_text())
     assert croissant["@type"] == "sc:Dataset"
+    assert any(
+        entry.get("name") == "images"
+        for entry in croissant["distribution"]
+    )
+
+
+def test_run_assemble_images_root_and_metadata_only(tmp_path):
+    deid = _build_deid(tmp_path / "deid")
+    shutil.rmtree(deid / "images")
+
+    crops = tmp_path / "crops"
+    for index in range(1, 7):
+        image_dir = crops / f"img{index}"
+        image_dir.mkdir(parents=True)
+        (image_dir / "HD-B-scans.png").write_bytes(b"image")
+
+    output = tmp_path / "release"
+    summary = run_assemble(
+        deid,
+        output,
+        "v0.1",
+        images_root=crops,
+        val_fraction=0.34,
+        test_fraction=0.34,
+    )
+    assert summary["images"] == 6
+    assert (output / "images" / "img1" / "HD-B-scans.png").exists()
+    release = json.loads((output / "release.json").read_text())
+    assert release["images_included"] is True
+    assert release["coverage"]["scans_with_images"] == 6
+
+    meta_output = tmp_path / "release_meta"
+    meta_summary = run_assemble(
+        deid,
+        meta_output,
+        "v0.1",
+        metadata_only=True,
+        val_fraction=0.34,
+        test_fraction=0.34,
+    )
+    assert meta_summary["images"] == 0
+    meta_release = json.loads((meta_output / "release.json").read_text())
+    assert meta_release["images_included"] is False
