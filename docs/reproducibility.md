@@ -5,8 +5,8 @@
 - `manifest.jsonl` records every file with SHA-256, modality, device, collection,
   snapshot, and duplicate reference.
 - `checksums.sha256` covers the tables, metadata files, and image crops.
-- Re-running the pipeline on the same manifest and salt reproduces the same
-  identifiers and tables.
+- Re-running the pipeline on the same manifest and de-identification
+  configuration reproduces the same identifiers and tables.
 
 ## Environment
 
@@ -43,13 +43,12 @@ uv run ouargla --help
 ## Testing
 
 - Unit tests for each parser and for schema validation.
-- Fixture tests on a small de-identified sample.
-- CI runs lint and tests. No data is stored in CI.
+- Fixture tests on synthetic tables and images.
+- Lint and tests run with `uv`; no data is stored in the repository.
 
 ## Release artifacts
 
 1. Code repository with public documentation.
 2. Dataset archive with checksums.
 3. Croissant metadata.
-4. Baseline checkpoints, if the license allows.
-5. Benchmark harness and configs.
+4. Benchmark harness, configurations, and results.

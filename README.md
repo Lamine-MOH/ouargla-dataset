@@ -2,8 +2,7 @@
 
 This project builds an ophthalmology dataset from the Algeria-Cuba Friendship
 Specialized Ophthalmology Hospital (EHO Ouargla), in Ouargla, Algeria. It
-includes a reproducible extraction pipeline and a benchmark of deep-learning
-methods.
+includes an extraction pipeline and benchmark code.
 
 The dataset is under preparation. Only de-identified data will be released, and
 access terms will be announced at release.
@@ -27,4 +26,4 @@ access terms will be announced at release.
 └─ tests/       # tests
 ```
 
-Collection and processed data are kept outside this repository.
+Data is not stored in this repository.

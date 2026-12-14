@@ -204,6 +204,7 @@ def test_run_assemble(tmp_path):
     datasheet = (output / "datasheet.md").read_text()
     assert "Release: v0.1" in datasheet
     assert "Release tier: internal" in datasheet
+    assert "consent" not in datasheet.lower()
 
     croissant = json.loads((output / "croissant.json").read_text())
     assert croissant["@type"] == "sc:Dataset"

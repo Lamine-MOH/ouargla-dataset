@@ -28,9 +28,8 @@ support is small. Report staging results with that limitation.
 ## Components
 
 1. A de-identified OCT and clinical dataset with image crops.
-2. An open-source extraction pipeline (`src/ouargla/`).
-3. A benchmark on patient-level splits.
-4. A paper describing the dataset, pipeline, and results.
+2. A Python extraction pipeline (`src/ouargla/`).
+3. A benchmark harness on patient-level splits.
 
 ## Limitations
 
@@ -42,5 +41,3 @@ support is small. Report staging results with that limitation.
 - Some scans have no image crops; the release records this explicitly.
 - Glaucoma severity is not available in the source text for v1.
 - There are no healthy controls and no image-quality labels.
-- Public release requires consent review, date handling, and text and image
-  review.

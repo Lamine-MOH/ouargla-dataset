@@ -413,8 +413,7 @@ Not intended for clinical diagnosis.
 - Not every scan has a nearby labelled visit.
 - Sex is unknown for 49% of patients and IOP is present for about 2% of visits.
 - Rare labels, small NPDR support, and unlabeled patients limit some tasks.
-- Public release requires consent review, date handling, and text and image
-  review; this release is internal.
+- Missing values are reported in the QC report.
 """
 
 

@@ -18,7 +18,7 @@ visit. Labels are multi-label and stored as semicolon-separated values.
 | `sex` | `M`, `F`, or `U` |
 | `birth_year` | Year only |
 | `collection` | Source collection tag |
-| `release_tier` | `internal` or `public` |
+| `release_tier` | Access tier recorded for the row |
 
 ## `visits.csv`
 
@@ -34,7 +34,7 @@ visit. Labels are multi-label and stored as semicolon-separated values.
 | `conduct` | Treatment text |
 | `iop_od`, `iop_os` | Intra-ocular pressure, mostly empty |
 | `source` | `consultas`, `archivo`, or `consulta` |
-| `release_tier` | `internal` or `public` |
+| `release_tier` | Access tier recorded for the row |
 
 ## `diagnoses.csv`
 
@@ -46,7 +46,7 @@ visit. Labels are multi-label and stored as semicolon-separated values.
 | `diagnosis_raw` | Original text |
 | `label` | One normalised label |
 | `source` | Source table |
-| `release_tier` | `internal` or `public` |
+| `release_tier` | Access tier recorded for the row |
 
 ## `scans.csv`
 
@@ -66,7 +66,7 @@ visit. Labels are multi-label and stored as semicolon-separated values.
 | `axial` | Axial length mode |
 | `n_crops` | Number of saved crops |
 | `crop_dir` | `images/<image_id>`, empty when no crops exist |
-| `release_tier` | `internal` or `public` |
+| `release_tier` | Access tier recorded for the row |
 
 ## `links.csv`
 
@@ -83,7 +83,7 @@ visit. Labels are multi-label and stored as semicolon-separated values.
 | `linked` | A visit was found within the window |
 | `has_label` | The linked visit has at least one label |
 | `link_status` | `linked_labelled`, `linked_unlabelled`, or `unlinked` |
-| `release_tier` | `internal` or `public` |
+| `release_tier` | Access tier recorded for the row |
 
 `linked` and `has_label` differ. A scan can be linked to an unlabelled visit.
 
@@ -138,5 +138,4 @@ coverage, label counts, task counts, rare labels, and link window.
 
 Patient and visit identifiers are replaced with salted hashes. The salt is not
 distributed. Direct identifiers are removed from tables. Report crops exclude
-the report header. Image redaction for scanned paper records is not implemented
-in v1. Public release requires a separate text and image review.
+the report header. Image redaction for scanned records is not implemented in v1.

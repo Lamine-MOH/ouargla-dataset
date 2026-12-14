@@ -9,7 +9,7 @@ exports into the released tables.
 
 - Walk the raw collection and record every file in `manifest.jsonl`.
 - Classify modality by resolution and header OCR.
-- Flag consent files with `modality = consent`.
+- Flag non-clinical documents and exclude them from releases.
 - Compute SHA-256 and detect duplicates.
 - Record collection and snapshot tags.
 
@@ -44,9 +44,9 @@ For Optovue reports:
   Use it after adding or fixing a layout template.
 - `--offset` and `--limit` select a slice of the report list.
 - `--progress` shows a progress bar; use `--no-progress` for log files.
-- `--ocr-gpu` uses EasyOCR on CUDA. RapidOCR is CPU-only and ignores the flag.
+- `--ocr-gpu` selects GPU OCR with EasyOCR when available.
 
-Topcon and perimetry templates are added for v2.
+Topcon and perimetry are out of scope for v1.
 
 ### `link`
 
@@ -65,7 +65,7 @@ Topcon and perimetry templates are added for v2.
 
 - Read the clinical, imaging, and link tables.
 - Replace patient and visit identifiers with salted SHA-256 hashes. The salt is
-  read from `OUARGLA_DEID_SALT` and is never stored in the repository.
+  read from a private environment variable.
 - Drop direct identifiers (patient folder, doctor, region, full birth date).
 - Redact phone-like and long digit sequences from free text.
 - Rewrite image paths to `images/<image_id>`. Copying is optional with
@@ -73,9 +73,7 @@ Topcon and perimetry templates are added for v2.
 - Add `release_tier` to every table.
 - Write `patients.csv`, `visits.csv`, `diagnoses.csv`, `scans.csv`, and
   `links.csv` to the release directory.
-- The default tier is `internal`. Use `--tier public` only after consent review.
-
-Image redaction for scanned records is a v2 task.
+- Record the release tier in every table.
 
 ### `assemble`
 
@@ -119,7 +117,7 @@ Image redaction for scanned records is a v2 task.
 
 ### `benchmark-train`
 
-- Optional GPU training for image, metadata, and fusion tracks.
+- Optional training for image, metadata, and fusion tracks.
 - Requires `uv sync --extra benchmark`.
 - Supported models: ResNet-18 and EfficientNet-B0.
 - Writes best checkpoint, metrics, history, and predictions.
@@ -131,8 +129,8 @@ uv run ouargla inventory  --raw raw --snapshot YYYY-MM-DD
 uv run ouargla clinical   --raw raw --manifest manifest/latest.jsonl --output-dir clinical
 uv run ouargla imaging    --raw raw --manifest manifest/latest.jsonl --output-dir imaging --ocr rapidocr --workers 8 --resume --redo-no-template
 uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits.csv --output-dir links --window-days 30
-uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
-uv run ouargla assemble   --deid deid --output-dir release --version v1.1 --snapshot YYYY-MM-DD --images-root imaging/crops --link-window-days 30
+uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid
+uv run ouargla assemble   --deid deid --output-dir release --version VERSION --snapshot YYYY-MM-DD --images-root imaging/crops --link-window-days 30
 uv run ouargla qc         --release release --output-dir qc --verify-checksums
 uv run ouargla benchmark      --release release --output-dir benchmark --task scan_multilabel --track image_bscan
 uv run ouargla benchmark-eval --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan
@@ -142,11 +140,10 @@ uv run ouargla benchmark-train --manifest benchmark/scan_multilabel/image_bscan.
 
 ## Dependencies
 
-- OCR: RapidOCR (default, CPU) or EasyOCR (`--ocr easyocr`).
-- GPU OCR: `--ocr easyocr --ocr-gpu` requires the `easyocr` extra and a
-  CUDA-enabled PyTorch build.
+- OCR: RapidOCR (default) or EasyOCR (`--ocr easyocr`).
+- GPU OCR: `--ocr easyocr --ocr-gpu` requires the `easyocr` extra.
 - Benchmark training: `uv sync --extra benchmark` installs torch and
-  torchvision. Metrics and the constant baseline need no GPU.
+  torchvision.
 - Image processing: OpenCV, NumPy, Pillow.
 - Data: CSV and JSON outputs; pandas/Pydantic for later stages.
 - Packaging: `pyproject.toml`, managed with `uv`. OCR is an optional extra
