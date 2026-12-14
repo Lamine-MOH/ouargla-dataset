@@ -30,6 +30,10 @@ ocr = [
 easyocr = [
     "easyocr>=1.7",
 ]
+benchmark = [
+    "torch>=2.2",
+    "torchvision>=0.17",
+]
 
 [project.scripts]
 ouargla = "ouargla.cli:main"

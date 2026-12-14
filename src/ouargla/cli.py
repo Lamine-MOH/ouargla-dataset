@@ -10,6 +10,8 @@ from pathlib import Path
 from ouargla import __version__
 from ouargla.assemble import run_assemble
 from ouargla.benchmark import TASKS, TRACKS, export_manifest
+from ouargla.benchmark_eval import run_constant_baseline
+from ouargla.benchmark_train import SUPPORTED_MODELS, run_training
 from ouargla.clinical import run_clinical
 from ouargla.deid import run_deid
 from ouargla.imaging import run_imaging
@@ -26,6 +28,8 @@ COMMANDS: dict[str, str] = {
     "assemble": "assemble a dataset release",
     "qc": "run quality checks on a release",
     "benchmark": "export benchmark manifests from a release",
+    "benchmark-eval": "run a constant benchmark baseline",
+    "benchmark-train": "train a benchmark model",
 }
 
 
@@ -214,6 +218,62 @@ def _run_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_benchmark_eval(args: argparse.Namespace) -> int:
+    try:
+        summary = run_constant_baseline(
+            Path(args.manifest),
+            Path(args.release),
+            Path(args.output_dir),
+            args.task,
+            args.track,
+            threshold=args.threshold,
+            n_boot=args.bootstrap,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "version={version} task={task} track={track} rows={rows} "
+        "predictions={predictions}".format(**summary)
+    )
+    print(f"output: {summary['output']}")
+    return 0
+
+
+def _run_benchmark_train(args: argparse.Namespace) -> int:
+    try:
+        summary = run_training(
+            Path(args.manifest),
+            Path(args.release),
+            Path(args.output_dir),
+            args.task,
+            args.track,
+            model_name=args.model,
+            seed=args.seed,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            image_size=args.image_size,
+            workers=args.workers,
+            pretrained=args.pretrained,
+            max_crops=args.max_crops,
+            patience=args.patience,
+            device_name=args.device,
+            n_boot=args.bootstrap,
+        )
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        print(f"error: {exc}")
+        return 1
+
+    print(
+        "version={version} task={task} track={track} model={model} "
+        "seed={seed}".format(**summary)
+    )
+    print(f"output: {summary['output']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ouargla",
@@ -319,6 +379,42 @@ def build_parser() -> argparse.ArgumentParser:
         "--split", choices=["train", "val", "test"], default=None
     )
     benchmark.set_defaults(func=_run_benchmark)
+
+    benchmark_eval = subparsers.add_parser(
+        "benchmark-eval", help=COMMANDS["benchmark-eval"]
+    )
+    benchmark_eval.add_argument("--manifest", required=True)
+    benchmark_eval.add_argument("--release", default="release")
+    benchmark_eval.add_argument("--output-dir", default="results")
+    benchmark_eval.add_argument("--task", choices=TASKS, required=True)
+    benchmark_eval.add_argument("--track", choices=TRACKS, required=True)
+    benchmark_eval.add_argument("--threshold", type=float, default=0.5)
+    benchmark_eval.add_argument("--bootstrap", type=int, default=200)
+    benchmark_eval.set_defaults(func=_run_benchmark_eval)
+
+    benchmark_train = subparsers.add_parser(
+        "benchmark-train", help=COMMANDS["benchmark-train"]
+    )
+    benchmark_train.add_argument("--manifest", required=True)
+    benchmark_train.add_argument("--release", default="release")
+    benchmark_train.add_argument("--output-dir", default="results")
+    benchmark_train.add_argument("--task", choices=TASKS, required=True)
+    benchmark_train.add_argument("--track", choices=TRACKS, required=True)
+    benchmark_train.add_argument(
+        "--model", choices=SUPPORTED_MODELS, default="resnet18"
+    )
+    benchmark_train.add_argument("--seed", type=int, default=42)
+    benchmark_train.add_argument("--epochs", type=int, default=20)
+    benchmark_train.add_argument("--batch-size", type=int, default=8)
+    benchmark_train.add_argument("--learning-rate", type=float, default=1e-4)
+    benchmark_train.add_argument("--image-size", type=int, default=224)
+    benchmark_train.add_argument("--workers", type=int, default=4)
+    benchmark_train.add_argument("--pretrained", action="store_true")
+    benchmark_train.add_argument("--max-crops", type=int, default=6)
+    benchmark_train.add_argument("--patience", type=int, default=5)
+    benchmark_train.add_argument("--device", default="auto")
+    benchmark_train.add_argument("--bootstrap", type=int, default=200)
+    benchmark_train.set_defaults(func=_run_benchmark_train)
 
     return parser
 

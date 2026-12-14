@@ -672,6 +672,10 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+benchmark = [
+    { name = "torch" },
+    { name = "torchvision" },
+]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
@@ -696,9 +700,11 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6" },
     { name = "rapidocr-onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.4" },
+    { name = "torch", marker = "extra == 'benchmark'", specifier = ">=2.2" },
+    { name = "torchvision", marker = "extra == 'benchmark'", specifier = ">=0.17" },
     { name = "tqdm", specifier = ">=4.66" },
 ]
-provides-extras = ["dev", "ocr", "easyocr"]
+provides-extras = ["dev", "ocr", "easyocr", "benchmark"]
 
 [[package]]
 name = "packaging"

@@ -109,7 +109,20 @@ Image redaction for scanned records is a v2 task.
 - Tasks: `scan_multilabel`, `patient_singlelabel`.
 - Tracks: `image_bscan`, `image_multicrop`, `metadata_only`, `fusion`.
 - Each manifest contains image paths, labels, targets, split, and metadata.
-- Training and metric computation stay in the benchmark project.
+
+### `benchmark-eval`
+
+- Run a constant baseline from an exported manifest.
+- Multi-label: training prevalence.
+- Single-label: most frequent training class.
+- Writes metrics, predictions, and config.
+
+### `benchmark-train`
+
+- Optional GPU training for image, metadata, and fusion tracks.
+- Requires `uv sync --extra benchmark`.
+- Supported models: ResNet-18 and EfficientNet-B0.
+- Writes best checkpoint, metrics, history, and predictions.
 
 ## CLI
 
@@ -121,7 +134,10 @@ uv run ouargla link       --imaging imaging/scans.csv --clinical clinical/visits
 uv run ouargla deid       --clinical clinical --imaging imaging/scans.csv --links links/links.csv --output-dir deid --tier internal
 uv run ouargla assemble   --deid deid --output-dir release --version v1.1 --snapshot YYYY-MM-DD --images-root imaging/crops --link-window-days 30
 uv run ouargla qc         --release release --output-dir qc --verify-checksums
-uv run ouargla benchmark  --release release --output-dir benchmark --task scan_multilabel --track image_bscan
+uv run ouargla benchmark      --release release --output-dir benchmark --task scan_multilabel --track image_bscan
+uv run ouargla benchmark-eval --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan
+uv sync --extra benchmark
+uv run ouargla benchmark-train --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan --model resnet18
 ```
 
 ## Dependencies
@@ -129,6 +145,8 @@ uv run ouargla benchmark  --release release --output-dir benchmark --task scan_m
 - OCR: RapidOCR (default, CPU) or EasyOCR (`--ocr easyocr`).
 - GPU OCR: `--ocr easyocr --ocr-gpu` requires the `easyocr` extra and a
   CUDA-enabled PyTorch build.
+- Benchmark training: `uv sync --extra benchmark` installs torch and
+  torchvision. Metrics and the constant baseline need no GPU.
 - Image processing: OpenCV, NumPy, Pillow.
 - Data: CSV and JSON outputs; pandas/Pydantic for later stages.
 - Packaging: `pyproject.toml`, managed with `uv`. OCR is an optional extra
