@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
+from ouargla.aliases import canonical_patient_id, load_patient_aliases
 from ouargla.ocr import OCRBackend, get_backend, resolve_backend_name
 
 logger = logging.getLogger(__name__)
@@ -221,11 +222,15 @@ def process_report(
     ocr_name: str,
     output_dir: Path,
     ocr_gpu: bool = False,
+    patient_aliases: dict[str, str] | None = None,
 ) -> list[dict]:
     """Process one Optovue report and return one record per eye."""
     report_id = report["sha256"][:16]
-    patient_id = (
+    source_patient_id = (
         f"{report['collection']}:{report['service']}:{report['patient_folder']}"
+    )
+    patient_id = canonical_patient_id(
+        source_patient_id, patient_aliases or {}
     )
     base = {
         "report_id": report_id,
@@ -309,7 +314,15 @@ def process_report(
 
 
 def _worker(task: tuple) -> list[dict]:
-    report, raw_root, templates, ocr_name, output_dir, ocr_gpu = task
+    (
+        report,
+        raw_root,
+        templates,
+        ocr_name,
+        output_dir,
+        ocr_gpu,
+        patient_aliases,
+    ) = task
     return process_report(
         report,
         Path(raw_root),
@@ -317,6 +330,7 @@ def _worker(task: tuple) -> list[dict]:
         ocr_name,
         Path(output_dir),
         ocr_gpu=ocr_gpu,
+        patient_aliases=patient_aliases,
     )
 
 
@@ -409,6 +423,7 @@ def run_imaging(
     resume: bool = False,
     redo_no_template: bool = False,
     progress: bool = True,
+    patient_aliases: Path | None = None,
 ) -> dict:
     """Extract metadata and crops for all Optovue reports in the manifest."""
     if not raw_root.is_dir():
@@ -418,6 +433,7 @@ def run_imaging(
     if not templates_path.is_file():
         raise FileNotFoundError(f"templates not found: {templates_path}")
 
+    aliases = load_patient_aliases(patient_aliases)
     records = [
         json.loads(line)
         for line in manifest_path.read_text(encoding="utf-8").splitlines()
@@ -484,6 +500,7 @@ def run_imaging(
                     resolved_ocr,
                     str(output_dir),
                     effective_gpu,
+                    aliases,
                 )
                 for report in pending
             ]
@@ -531,6 +548,7 @@ def run_imaging(
                     resolved_ocr,
                     str(output_dir),
                     effective_gpu,
+                    aliases,
                 )
                 try:
                     group = _worker(task)

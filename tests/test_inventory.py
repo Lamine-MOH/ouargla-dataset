@@ -6,6 +6,7 @@ from ouargla.inventory import (
     classify_file,
     is_consent_path,
     run_inventory,
+    split_location,
 )
 
 
@@ -50,6 +51,14 @@ def test_run_inventory_manifest(tmp_path):
     assert first["service"] == "DR"
     assert first["patient_folder"] == "12345"
     assert first["sha256"] == second["sha256"]
+
+
+def test_split_location_supports_combined_service():
+    assert split_location(Path("2026.12.16/DR & Glaucoma/42/info.txt")) == (
+        "2026.12.16",
+        "DR & Glaucoma",
+        "42",
+    )
 
 
 def test_consent_paths_flagged():

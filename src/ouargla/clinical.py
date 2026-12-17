@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from ouargla.aliases import canonical_patient_id, load_patient_aliases
 from ouargla.ontology import map_diagnosis, normalize_text
 
 PATIENT_FIELDS = [
@@ -240,20 +241,35 @@ def _classify_file(name: str) -> str:
     return "ignore"
 
 
-def _group_records(records: list[dict]) -> dict[str, dict]:
+def _group_records(
+    records: list[dict], aliases: dict[str, str] | None = None
+) -> dict[str, dict]:
+    aliases = aliases or {}
     groups: dict[str, dict] = {}
     for record in records:
         service = record.get("service", "")
         patient_folder = record.get("patient_folder", "")
         if not service or not patient_folder:
             continue
-        patient_id = f"{record['collection']}:{service}:{patient_folder}"
+        source_id = f"{record['collection']}:{service}:{patient_folder}"
+        patient_id = canonical_patient_id(source_id, aliases)
+        if patient_id == source_id:
+            collection, canonical_service, canonical_folder = (
+                record["collection"],
+                service,
+                patient_folder,
+            )
+        else:
+            parts = patient_id.split(":", 2)
+            if len(parts) != 3 or not all(parts):
+                raise ValueError(f"invalid canonical patient ID: {patient_id}")
+            collection, canonical_service, canonical_folder = parts
         group = groups.setdefault(
             patient_id,
             {
-                "collection": record["collection"],
-                "service": service,
-                "patient_folder": patient_folder,
+                "collection": collection,
+                "service": canonical_service,
+                "patient_folder": canonical_folder,
                 "files": [],
             },
         )
@@ -288,19 +304,25 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
             writer.writerow({field: row.get(field, "") for field in fields})
 
 
-def run_clinical(raw_root: Path, manifest_path: Path, output_dir: Path) -> dict:
+def run_clinical(
+    raw_root: Path,
+    manifest_path: Path,
+    output_dir: Path,
+    patient_aliases: Path | None = None,
+) -> dict:
     """Build patient, visit and diagnosis tables from the manifest."""
     if not raw_root.is_dir():
         raise FileNotFoundError(f"raw directory not found: {raw_root}")
     if not manifest_path.is_file():
         raise FileNotFoundError(f"manifest not found: {manifest_path}")
 
+    aliases = load_patient_aliases(patient_aliases)
     records = [
         json.loads(line)
         for line in manifest_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    groups = _group_records(records)
+    groups = _group_records(records, aliases)
 
     patients: list[dict] = []
     visits: list[dict] = []

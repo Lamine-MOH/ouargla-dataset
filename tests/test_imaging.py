@@ -414,6 +414,32 @@ def test_run_imaging_redo_no_template(tmp_path, monkeypatch):
     assert rows[0]["crop_dir"].startswith("crops/")
 
 
+def test_run_imaging_patient_alias(tmp_path, monkeypatch):
+    raw, manifest, templates = _build_imaging_case(tmp_path)
+    _use_fake_backend(monkeypatch)
+    aliases = tmp_path / "aliases.csv"
+    aliases.write_text(
+        "source_patient_id,canonical_patient_id\n"
+        "2026.01:DR:1,2026.06:DR:1\n"
+    )
+    output = tmp_path / "imaging"
+    summary = run_imaging(
+        raw,
+        manifest,
+        output,
+        templates,
+        ocr_name="rapidocr",
+        limit=1,
+        progress=False,
+        patient_aliases=aliases,
+    )
+    assert summary["scans"] == 1
+    with (output / "scans.csv").open() as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows[0]["patient_id"] == "2026.06:DR:1"
+    assert rows[0]["collection"] == "2026.01"
+
+
 def test_run_imaging_logs_start_and_end(tmp_path, monkeypatch, caplog):
     raw, manifest, templates = _build_imaging_case(tmp_path)
     _use_fake_backend(monkeypatch)

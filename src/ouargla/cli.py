@@ -51,7 +51,12 @@ def _run_inventory(args: argparse.Namespace) -> int:
 def _run_clinical(args: argparse.Namespace) -> int:
     try:
         summary = run_clinical(
-            Path(args.raw), Path(args.manifest), Path(args.output_dir)
+            Path(args.raw),
+            Path(args.manifest),
+            Path(args.output_dir),
+            patient_aliases=(
+                Path(args.patient_aliases) if args.patient_aliases else None
+            ),
         )
     except FileNotFoundError as exc:
         print(f"error: {exc}")
@@ -85,6 +90,9 @@ def _run_imaging(args: argparse.Namespace) -> int:
             resume=args.resume,
             redo_no_template=args.redo_no_template,
             progress=args.progress,
+            patient_aliases=(
+                Path(args.patient_aliases) if args.patient_aliases else None
+            ),
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}")
@@ -298,6 +306,11 @@ def build_parser() -> argparse.ArgumentParser:
     clinical.add_argument("--manifest", required=True, help="manifest file")
     clinical.add_argument("--raw", default="raw", help="raw collection directory")
     clinical.add_argument(
+        "--patient-aliases",
+        default=None,
+        help="private CSV mapping source patient IDs to canonical IDs",
+    )
+    clinical.add_argument(
         "--output-dir", default="clinical", help="clinical output directory"
     )
     clinical.set_defaults(func=_run_clinical)
@@ -305,6 +318,11 @@ def build_parser() -> argparse.ArgumentParser:
     imaging = subparsers.add_parser("imaging", help=COMMANDS["imaging"])
     imaging.add_argument("--manifest", required=True, help="manifest file")
     imaging.add_argument("--raw", default="raw", help="raw collection directory")
+    imaging.add_argument(
+        "--patient-aliases",
+        default=None,
+        help="private CSV mapping source patient IDs to canonical IDs",
+    )
     imaging.add_argument(
         "--output-dir", default="imaging", help="imaging output directory"
     )

@@ -16,7 +16,7 @@ KNOWN_DIMENSIONS: dict[tuple[int, int], tuple[str, str]] = {
     (3000, 3000): ("fundus", ""),
 }
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
-SERVICE_NAMES = {"DR", "Glaucoma"}
+SERVICE_NAMES = {"DR", "Glaucoma", "DR & Glaucoma"}
 
 
 def hash_file(path: Path, chunk_size: int = 1024 * 1024) -> str:

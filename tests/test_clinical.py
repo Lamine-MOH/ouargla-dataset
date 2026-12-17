@@ -128,3 +128,68 @@ def test_run_clinical_end_to_end(tmp_path):
     with (output_dir / "diagnoses.csv").open() as handle:
         diagnoses = list(csv.DictReader(handle))
     assert diagnoses[0]["label"] == "glaucoma"
+
+
+def test_run_clinical_merges_patient_alias(tmp_path):
+    raw = tmp_path / "raw"
+    old = raw / "2026.12.10" / "DR" / "1"
+    new = raw / "2026.12.16" / "DR" / "1"
+    old.mkdir(parents=True)
+    new.mkdir(parents=True)
+    (old / "info.txt").write_text("1970-01-01 , |OUARGLA, homme")
+    (new / "info.txt").write_text("1970-01-01 , |OUARGLA, homme")
+    (old / "Consultas.html").write_text(
+        CONSULTAS_HTML.replace("2020-01-02", "2020-01-02")
+    )
+    (new / "Consultas.html").write_text(
+        CONSULTAS_HTML.replace("2020-01-02", "2021-03-04")
+    )
+
+    manifest = tmp_path / "manifest.jsonl"
+    records = [
+        {
+            "path": "2026.12.10/DR/1/info.txt",
+            "collection": "2026.12.10",
+            "service": "DR",
+            "patient_folder": "1",
+        },
+        {
+            "path": "2026.12.10/DR/1/Consultas.html",
+            "collection": "2026.12.10",
+            "service": "DR",
+            "patient_folder": "1",
+        },
+        {
+            "path": "2026.12.16/DR/1/info.txt",
+            "collection": "2026.12.16",
+            "service": "DR",
+            "patient_folder": "1",
+        },
+        {
+            "path": "2026.12.16/DR/1/Consultas.html",
+            "collection": "2026.12.16",
+            "service": "DR",
+            "patient_folder": "1",
+        },
+    ]
+    manifest.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    aliases = tmp_path / "aliases.csv"
+    aliases.write_text(
+        "source_patient_id,canonical_patient_id\n"
+        "2026.12.16:DR:1,2026.12.10:DR:1\n"
+    )
+    output_dir = tmp_path / "clinical"
+    summary = run_clinical(
+        raw, manifest, output_dir, patient_aliases=aliases
+    )
+
+    assert summary["patients"] == 1
+    assert summary["visits"] == 2
+    with (output_dir / "patients.csv").open() as handle:
+        patients = list(csv.DictReader(handle))
+    assert patients[0]["patient_id"] == "2026.12.10:DR:1"
+    assert patients[0]["collection"] == "2026.12.10"
+    with (output_dir / "visits.csv").open() as handle:
+        visits = list(csv.DictReader(handle))
+    assert {visit["patient_id"] for visit in visits} == {"2026.12.10:DR:1"}
