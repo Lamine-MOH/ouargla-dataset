@@ -13,7 +13,10 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
+import platform
 import random
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +30,112 @@ from ouargla.metrics import (
 
 SUPPORTED_MODELS = ("resnet18", "efficientnet_b0")
 METADATA_DIM = 18
+
+
+def _sigmoid(values: np.ndarray) -> np.ndarray:
+    clipped = np.clip(values, -60.0, 60.0)
+    return 1.0 / (1.0 + np.exp(-clipped))
+
+
+def _softmax(values: np.ndarray) -> np.ndarray:
+    shifted = values - values.max(axis=1, keepdims=True)
+    exp = np.exp(shifted)
+    return exp / exp.sum(axis=1, keepdims=True)
+
+
+def calibration_nll(logits, targets, task: str, temperature: float) -> float:
+    """Mean negative log-likelihood for logits scaled by a temperature."""
+    scaled = np.asarray(logits, dtype=float) / float(temperature)
+    truth = np.asarray(targets, dtype=float)
+    eps = 1e-7
+    if task == "scan_multilabel":
+        probs = np.clip(_sigmoid(scaled), eps, 1.0 - eps)
+        return float(
+            -np.mean(truth * np.log(probs) + (1.0 - truth) * np.log(1.0 - probs))
+        )
+    probs = np.clip(_softmax(scaled), eps, 1.0)
+    index = truth.astype(int).ravel()
+    return float(-np.mean(np.log(probs[np.arange(len(index)), index])))
+
+
+def fit_temperature(logits, targets, task: str) -> float:
+    """Fit a scalar temperature on validation logits by minimizing NLL."""
+    values = np.asarray(logits, dtype=float)
+    truth = np.asarray(targets, dtype=float)
+    if values.size == 0 or len(values) < 2:
+        return 1.0
+    if task not in {"scan_multilabel", "patient_singlelabel"}:
+        raise ValueError(f"unknown task: {task}")
+    low, high = np.log(0.05), np.log(20.0)
+    grid = np.linspace(low, high, 81)
+    losses = [
+        calibration_nll(values, truth, task, float(np.exp(point)))
+        for point in grid
+    ]
+    best = float(grid[int(np.argmin(losses))])
+    step = (high - low) / (len(grid) - 1)
+    left = max(low, best - step)
+    right = min(high, best + step)
+    ratio = (1.0 + 5.0**0.5) / 2.0
+    inner_a = right - (right - left) / ratio
+    inner_b = left + (right - left) / ratio
+    loss_a = calibration_nll(values, truth, task, float(np.exp(inner_a)))
+    loss_b = calibration_nll(values, truth, task, float(np.exp(inner_b)))
+    for _ in range(40):
+        if loss_a <= loss_b:
+            right = inner_b
+            inner_b = inner_a
+            loss_b = loss_a
+            inner_a = right - (right - left) / ratio
+            loss_a = calibration_nll(values, truth, task, float(np.exp(inner_a)))
+        else:
+            left = inner_a
+            inner_a = inner_b
+            loss_a = loss_b
+            inner_b = left + (right - left) / ratio
+            loss_b = calibration_nll(values, truth, task, float(np.exp(inner_b)))
+    return float(np.exp((left + right) / 2.0))
+
+
+def temperature_scores(logits, task: str, temperature: float) -> np.ndarray:
+    """Convert logits to probabilities after temperature scaling."""
+    scaled = np.asarray(logits, dtype=float) / float(temperature)
+    if task == "scan_multilabel":
+        return _sigmoid(scaled)
+    if task == "patient_singlelabel":
+        return _softmax(scaled)
+    raise ValueError(f"unknown task: {task}")
+
+
+def _git_state() -> dict:
+    commit = "unknown"
+    dirty: list[str] = []
+    env_commit = os.environ.get("OUARGLA_CODE_COMMIT", "").strip()
+    if env_commit:
+        env_dirty = os.environ.get("OUARGLA_CODE_DIRTY", "")
+        return {
+            "code_commit": env_commit,
+            "code_dirty": sorted(
+                item.strip() for item in env_dirty.split(",") if item.strip()
+            ),
+        }
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        dirty = sorted(line[3:] for line in status if line.strip())
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return {"code_commit": commit, "code_dirty": dirty}
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -119,6 +228,7 @@ def run_training(
     try:
         import torch
         import torch.nn as nn
+        import torchvision
         from PIL import Image
         from torch.utils.data import DataLoader, Dataset
         from torchvision import models, transforms
@@ -162,20 +272,26 @@ def run_training(
 
     mean = [0.485, 0.456, 0.406]
     std = [0.229, 0.224, 0.225]
-    train_tf = transforms.Compose(
-        [
-            transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=mean, std=std),
-        ]
-    )
-    eval_tf = transforms.Compose(
-        [
-            transforms.Resize((image_size, image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=mean, std=std),
-        ]
-    )
+    train_tf = transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0))
+    eval_tf = transforms.Resize((image_size, image_size))
+
+    cache_path = os.environ.get("OUARGLA_IMAGE_CACHE", "").strip()
+    cache_index_path = os.environ.get("OUARGLA_IMAGE_INDEX", "").strip()
+    image_cache = None
+    image_cache_index: dict[str, tuple[int, int, int]] = {}
+    if cache_path and cache_index_path:
+        if not Path(cache_path).is_file():
+            raise FileNotFoundError(f"image cache not found: {cache_path}")
+        if not Path(cache_index_path).is_file():
+            raise FileNotFoundError(f"image cache index not found: {cache_index_path}")
+        image_cache = np.memmap(cache_path, dtype=np.uint8, mode="r")
+        raw_index = json.loads(
+            Path(cache_index_path).read_text(encoding="utf-8")
+        )
+        image_cache_index = {
+            str(name): (int(values[0]), int(values[1]), int(values[2]))
+            for name, values in raw_index.items()
+        }
 
     class ManifestDataset(Dataset):
         def __init__(self, records, transform):
@@ -187,22 +303,33 @@ def run_training(
 
         def __getitem__(self, index):
             row = self.records[index]
-            images = torch.zeros(max_crops, 3, image_size, image_size)
-            mask = torch.zeros(max_crops)
+            images = np.zeros(
+                (max_crops, 3, image_size, image_size), dtype=np.uint8
+            )
+            mask = np.zeros(max_crops, dtype=np.float32)
             files = [name for name in row.get("image_files", "").split(";") if name]
             if track != "metadata_only":
                 for position, name in enumerate(files[:max_crops]):
-                    image = Image.open(release_dir / name).convert("RGB")
-                    images[position] = self.transform(image)
+                    if image_cache is not None:
+                        offset, width, height = image_cache_index[name]
+                        count = width * height * 3
+                        pixels = image_cache[offset : offset + count].reshape(
+                            height, width, 3
+                        )
+                        image = Image.fromarray(pixels)
+                    else:
+                        image = Image.open(release_dir / name).convert("RGB")
+                    array = np.asarray(
+                        self.transform(image), dtype=np.uint8
+                    )
+                    images[position] = array.transpose(2, 0, 1)
                     mask[position] = 1.0
-            metadata = torch.tensor(
-                metadata_vector(row), dtype=torch.float32
-            )
+            metadata = np.asarray(metadata_vector(row), dtype=np.float32)
             target = _label_value(row, task, labels)
             if task == "scan_multilabel":
-                target = torch.tensor(target, dtype=torch.float32)
+                target = np.asarray(target, dtype=np.float32)
             else:
-                target = torch.tensor(target, dtype=torch.long)
+                target = np.asarray(target, dtype=np.int64)
             return {
                 "images": images,
                 "mask": mask,
@@ -211,6 +338,16 @@ def run_training(
                 "patient_id": row["patient_id"],
                 "image_id": row["image_id"],
             }
+
+    def collate(batch):
+        return {
+            "images": np.stack([item["images"] for item in batch]),
+            "mask": np.stack([item["mask"] for item in batch]),
+            "metadata": np.stack([item["metadata"] for item in batch]),
+            "target": np.stack([item["target"] for item in batch]),
+            "patient_id": [item["patient_id"] for item in batch],
+            "image_id": [item["image_id"] for item in batch],
+        }
 
     def _weights(name: str):
         if not pretrained:
@@ -305,41 +442,67 @@ def run_training(
         model.parameters(), lr=learning_rate, weight_decay=1e-4
     )
 
+    pixel_mean = torch.tensor(mean, device=device).view(1, 1, 3, 1, 1)
+    pixel_std = torch.tensor(std, device=device).view(1, 1, 3, 1, 1)
+
+    def to_device(batch, *, images=True):
+        prepared = {
+            "mask": torch.from_numpy(batch["mask"]).to(device),
+            "metadata": torch.from_numpy(batch["metadata"]).to(device),
+            "target": torch.from_numpy(batch["target"]).to(device),
+            "patient_id": batch["patient_id"],
+            "image_id": batch["image_id"],
+        }
+        if images:
+            tensor = torch.from_numpy(batch["images"]).to(
+                device=device, dtype=torch.float32
+            )
+            prepared["images"] = (tensor / 255.0 - pixel_mean) / pixel_std
+        return prepared
+
+    loader_options = {}
+    if workers > 0:
+        loader_options["prefetch_factor"] = 1
     train_loader = DataLoader(
         ManifestDataset(train_rows, train_tf),
         batch_size=batch_size,
         shuffle=True,
         num_workers=workers,
-        pin_memory=device.type == "cuda",
+        collate_fn=collate,
+        **loader_options,
     )
     val_loader = DataLoader(
         ManifestDataset(val_rows, eval_tf),
         batch_size=batch_size,
         shuffle=False,
         num_workers=workers,
-        pin_memory=device.type == "cuda",
+        collate_fn=collate,
+        **loader_options,
     )
     test_loader = DataLoader(
         ManifestDataset(test_rows, eval_tf),
         batch_size=batch_size,
         shuffle=False,
         num_workers=workers,
-        pin_memory=device.type == "cuda",
+        collate_fn=collate,
+        **loader_options,
     )
 
     def evaluate(loader):
         model.eval()
         total_loss = 0.0
         all_targets = []
+        all_logits = []
         all_scores = []
         all_patients = []
         all_images = []
         with torch.no_grad():
             for batch in loader:
-                images = batch["images"].to(device)
-                mask = batch["mask"].to(device)
-                metadata = batch["metadata"].to(device)
-                target = batch["target"].to(device)
+                prepared = to_device(batch)
+                images = prepared["images"]
+                mask = prepared["mask"]
+                metadata = prepared["metadata"]
+                target = prepared["target"]
                 logits = model(images, mask, metadata)
                 loss = criterion(logits, target)
                 total_loss += float(loss.item()) * len(target)
@@ -348,17 +511,26 @@ def run_training(
                 else:
                     scores = torch.softmax(logits, dim=1)
                 all_targets.append(target.cpu().numpy())
+                all_logits.append(logits.cpu().numpy())
                 all_scores.append(scores.cpu().numpy())
-                all_patients.extend(batch["patient_id"])
-                all_images.extend(batch["image_id"])
+                all_patients.extend(prepared["patient_id"])
+                all_images.extend(prepared["image_id"])
         targets = np.concatenate(all_targets)
+        logits_all = np.concatenate(all_logits)
         scores = np.concatenate(all_scores)
         return {
             "loss": total_loss / len(loader.dataset),
             "targets": targets,
+            "logits": logits_all,
             "scores": scores,
             "patients": all_patients,
             "images": all_images,
+        }
+
+    def calibrated(result, temperature):
+        return {
+            **result,
+            "scores": temperature_scores(result["logits"], task, temperature),
         }
 
     def metrics_for(result):
@@ -379,10 +551,11 @@ def run_training(
         model.train()
         total_loss = 0.0
         for batch in train_loader:
-            images = batch["images"].to(device)
-            mask = batch["mask"].to(device)
-            metadata = batch["metadata"].to(device)
-            target = batch["target"].to(device)
+            prepared = to_device(batch)
+            images = prepared["images"]
+            mask = prepared["mask"]
+            metadata = prepared["metadata"]
+            target = prepared["target"]
             optimizer.zero_grad()
             logits = model(images, mask, metadata)
             loss = criterion(logits, target)
@@ -419,7 +592,13 @@ def run_training(
 
     if best_state is not None:
         model.load_state_dict(best_state)
-    test = evaluate(test_loader)
+    val_result = evaluate(val_loader)
+    temperature = fit_temperature(
+        val_result["logits"], val_result["targets"], task
+    )
+    val = calibrated(val_result, temperature)
+    test_raw = evaluate(test_loader)
+    test = calibrated(test_raw, temperature)
     test_metrics = metrics_for(test)
 
     def _bootstrap(result, metric):
@@ -465,6 +644,11 @@ def run_training(
         / f"seed{seed}"
     )
     output.mkdir(parents=True, exist_ok=True)
+    release_hashes = {}
+    for name in ("release.json", "splits.csv", "checksums.sha256"):
+        candidate = release_dir / name
+        if candidate.is_file():
+            release_hashes[name] = _sha(candidate)
     config = {
         "version": version,
         "task": task,
@@ -476,12 +660,43 @@ def run_training(
         "learning_rate": learning_rate,
         "image_size": image_size,
         "max_crops": max_crops,
+        "workers": workers,
         "pretrained": pretrained,
         "manifest": manifest_path.as_posix(),
         "manifest_sha256": _sha(manifest_path),
         "release": release_dir.as_posix(),
         "release_sha256": _sha(release_dir / "release.json"),
+        "release_hashes": release_hashes,
         "labels": labels,
+        "calibration": {
+            "method": "temperature_scaling",
+            "temperature": temperature,
+        },
+        **(
+            {
+                "image_cache": {
+                    "path": cache_path,
+                    "index": cache_index_path,
+                    "entries": len(image_cache_index),
+                }
+            }
+            if image_cache is not None
+            else {}
+        ),
+        "environment": {
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "torch": torch.__version__,
+            "torchvision": torchvision.__version__,
+            "cuda": torch.version.cuda,
+            "device": str(device),
+            "device_name": (
+                torch.cuda.get_device_name(device)
+                if device.type == "cuda"
+                else "cpu"
+            ),
+        },
+        **_git_state(),
     }
     (output / "config.json").write_text(
         json.dumps(config, indent=2) + "\n", encoding="utf-8"
@@ -498,7 +713,8 @@ def run_training(
                 "model": model_name,
                 "seed": seed,
                 "config": config,
-                "val": metrics_for(evaluate(val_loader)),
+                "calibration": config["calibration"],
+                "val": metrics_for(val),
                 "test": test_metrics,
             },
             indent=2,

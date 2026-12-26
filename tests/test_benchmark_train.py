@@ -47,3 +47,41 @@ def test_training_requires_torch(tmp_path):
             "scan_multilabel",
             "image_bscan",
         )
+
+
+def test_temperature_calibration_multilabel():
+    from ouargla.benchmark_train import (
+        calibration_nll,
+        fit_temperature,
+        temperature_scores,
+    )
+
+    logits = [[1.5, -0.5], [0.2, 0.8], [-0.3, 0.4]]
+    targets = [[1, 0], [0, 1], [1, 0]]
+    temperature = fit_temperature(logits, targets, "scan_multilabel")
+    assert 0.05 <= temperature <= 20.0
+    assert calibration_nll(
+        logits, targets, "scan_multilabel", temperature
+    ) <= calibration_nll(logits, targets, "scan_multilabel", 1.0) + 1e-9
+    scores = temperature_scores(logits, "scan_multilabel", temperature)
+    assert scores.shape == (3, 2)
+    assert ((scores >= 0.0) & (scores <= 1.0)).all()
+
+
+def test_temperature_calibration_singlelabel():
+    from ouargla.benchmark_train import (
+        calibration_nll,
+        fit_temperature,
+        temperature_scores,
+    )
+
+    logits = [[2.0, 0.1, -1.0], [0.0, 1.5, 0.2], [-0.5, 0.1, 1.2]]
+    targets = [0, 1, 2]
+    temperature = fit_temperature(logits, targets, "patient_singlelabel")
+    assert 0.05 <= temperature <= 20.0
+    assert calibration_nll(
+        logits, targets, "patient_singlelabel", temperature
+    ) <= calibration_nll(logits, targets, "patient_singlelabel", 1.0) + 1e-9
+    scores = temperature_scores(logits, "patient_singlelabel", temperature)
+    assert scores.shape == (3, 3)
+    assert all(abs(row.sum() - 1.0) < 1e-6 for row in scores)
