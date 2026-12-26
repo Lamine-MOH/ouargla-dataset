@@ -38,6 +38,6 @@ support is small. Report staging results with that limitation.
 - Labels are derived from free-text clinical records and are noisy.
 - Label coverage is partial: many scans have no labelled visit within the
   release window.
-- Some scans have no image crops; the release records this explicitly.
+- Crop availability is recorded per scan.
 - Glaucoma severity is not available in the source text for v1.
 - There are no healthy controls and no image-quality labels.

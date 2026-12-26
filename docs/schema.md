@@ -137,5 +137,6 @@ coverage, label counts, task counts, rare labels, and link window.
 ## Identifiers
 
 Patient and visit identifiers are replaced with salted hashes. The salt is not
-distributed. Direct identifiers are removed from tables. Report crops exclude
-the report header. Image redaction for scanned records is not implemented in v1.
+distributed. Direct identifiers are removed from tables. Image crops are
+selected regions of report screenshots; some crop regions can include report
+header or footer areas. Image redaction is not implemented in v1.

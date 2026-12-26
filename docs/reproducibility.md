@@ -51,4 +51,4 @@ uv run ouargla --help
 1. Code repository with public documentation.
 2. Dataset archive with checksums.
 3. Croissant metadata.
-4. Benchmark harness, configurations, and results.
+4. Benchmark harness and configurations.

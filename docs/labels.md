@@ -24,8 +24,9 @@ distinguish them.
 
 ## Availability
 
-- DR proliferative / non-proliferative and DME are recoverable from the text
-  through the `RDP` and `RDNP` codes.
+- DR proliferative and non-proliferative are recovered from `RDP`, `RDNP`, and
+  proliferative terms. DME is recovered from `EMD`, `DME`, and macular diabetic
+  terms.
 - Non-proliferative DR support is small. Treat staging results as limited.
 - Glaucoma presence and suspicion are recoverable.
 - Glaucoma severity is not available in the text for v1. Staging requires
@@ -40,7 +41,8 @@ French terms and short clinical codes, and combine matches into a multi-label
 set.
 
 - Glaucoma terms and `HTO` map to `glaucoma` or `glaucoma_suspect`.
-- `RDP` / `RDNP` and "retinopatia diabetica" map to `dr` plus a grade.
+- `RDP` / `RDNP` map to `dr` plus `dr_pdr` or `dr_npdr`;
+  "retinopatia diabetica" maps to `dr`.
 - `EMD` / `DME` map to `dme`; `DMAE` / `DMLA` map to `amd`.
 - "catarata" / "cataracte" map to `cataract`.
 - Unspecified retinal terms map to `other_retinal`.

@@ -70,9 +70,10 @@ Topcon and perimetry are out of scope for v1.
 - Redact phone-like and long digit sequences from free text.
 - Rewrite image paths to `images/<image_id>`. Copying is optional with
   `--copy-crops`; use `--crops-root` when the source paths are not portable.
+  Image crops are not redacted in v1.
 - Add `release_tier` to every table.
 - Write `patients.csv`, `visits.csv`, `diagnoses.csv`, `scans.csv`, and
-  `links.csv` to the release directory.
+  `links.csv` to the de-identified output directory.
 - Record the release tier in every table.
 
 ### `assemble`
@@ -135,7 +136,7 @@ uv run ouargla qc         --release release --output-dir qc --verify-checksums
 uv run ouargla benchmark      --release release --output-dir benchmark --task scan_multilabel --track image_bscan
 uv run ouargla benchmark-eval --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan
 uv sync --extra benchmark
-uv run ouargla benchmark-train --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan --model resnet18
+uv run ouargla benchmark-train --manifest benchmark/scan_multilabel/image_bscan.csv --release release --output-dir results --task scan_multilabel --track image_bscan --model resnet18 --pretrained
 ```
 
 ## Dependencies
