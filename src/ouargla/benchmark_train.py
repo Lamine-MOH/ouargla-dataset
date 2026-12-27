@@ -24,12 +24,29 @@ import numpy as np
 from ouargla.benchmark import TARGET_LABELS, TASKS, TRACKS
 from ouargla.metrics import (
     bootstrap_ci,
+    brier_score,
+    expected_calibration_error,
+    multiclass_brier_score,
+    multiclass_expected_calibration_error,
     multilabel_metrics,
     singlelabel_metrics,
 )
 
 SUPPORTED_MODELS = ("resnet18", "efficientnet_b0")
 METADATA_DIM = 18
+
+
+def effective_max_crops(track: str, max_crops: int = 7) -> int:
+    """Normalize max_crops for tracks with fixed crop counts."""
+    if track not in TRACKS:
+        raise ValueError(f"unknown track: {track}")
+    if max_crops < 0:
+        raise ValueError("max_crops must be non-negative")
+    if track == "metadata_only":
+        return 0
+    if track == "image_bscan":
+        return 1
+    return max_crops
 
 
 def _sigmoid(values: np.ndarray) -> np.ndarray:
@@ -219,7 +236,7 @@ def run_training(
     image_size: int = 224,
     workers: int = 4,
     pretrained: bool = False,
-    max_crops: int = 6,
+    max_crops: int = 7,
     patience: int = 5,
     device_name: str = "auto",
     n_boot: int = 200,
@@ -242,6 +259,7 @@ def run_training(
         raise ValueError(f"unknown task: {task}")
     if track not in TRACKS:
         raise ValueError(f"unknown track: {track}")
+    max_crops = effective_max_crops(track, max_crops)
     if model_name not in SUPPORTED_MODELS:
         raise ValueError(f"unknown model: {model_name}")
     if not manifest_path.is_file():
@@ -275,24 +293,6 @@ def run_training(
     train_tf = transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0))
     eval_tf = transforms.Resize((image_size, image_size))
 
-    cache_path = os.environ.get("OUARGLA_IMAGE_CACHE", "").strip()
-    cache_index_path = os.environ.get("OUARGLA_IMAGE_INDEX", "").strip()
-    image_cache = None
-    image_cache_index: dict[str, tuple[int, int, int]] = {}
-    if cache_path and cache_index_path:
-        if not Path(cache_path).is_file():
-            raise FileNotFoundError(f"image cache not found: {cache_path}")
-        if not Path(cache_index_path).is_file():
-            raise FileNotFoundError(f"image cache index not found: {cache_index_path}")
-        image_cache = np.memmap(cache_path, dtype=np.uint8, mode="r")
-        raw_index = json.loads(
-            Path(cache_index_path).read_text(encoding="utf-8")
-        )
-        image_cache_index = {
-            str(name): (int(values[0]), int(values[1]), int(values[2]))
-            for name, values in raw_index.items()
-        }
-
     class ManifestDataset(Dataset):
         def __init__(self, records, transform):
             self.records = records
@@ -310,15 +310,7 @@ def run_training(
             files = [name for name in row.get("image_files", "").split(";") if name]
             if track != "metadata_only":
                 for position, name in enumerate(files[:max_crops]):
-                    if image_cache is not None:
-                        offset, width, height = image_cache_index[name]
-                        count = width * height * 3
-                        pixels = image_cache[offset : offset + count].reshape(
-                            height, width, 3
-                        )
-                        image = Image.fromarray(pixels)
-                    else:
-                        image = Image.open(release_dir / name).convert("RGB")
+                    image = Image.open(release_dir / name).convert("RGB")
                     array = np.asarray(
                         self.transform(image), dtype=np.uint8
                     )
@@ -535,13 +527,36 @@ def run_training(
 
     def metrics_for(result):
         if task == "scan_multilabel":
-            return multilabel_metrics(
+            metrics = multilabel_metrics(
                 result["targets"], result["scores"], labels
             )
+            eces = []
+            briers = []
+            for index, label in enumerate(labels):
+                if metrics["per_label"][label]["support"] == 0:
+                    continue
+                truth = result["targets"][:, index]
+                score = result["scores"][:, index]
+                ece = expected_calibration_error(truth, score)
+                brier = brier_score(truth, score)
+                if ece is not None:
+                    eces.append(ece)
+                if brier is not None:
+                    briers.append(brier)
+            metrics["macro_ece"] = float(np.mean(eces)) if eces else None
+            metrics["macro_brier"] = float(np.mean(briers)) if briers else None
+            return metrics
         predicted = result["scores"].argmax(axis=1)
-        return singlelabel_metrics(
+        metrics = singlelabel_metrics(
             result["targets"], predicted, labels, y_score=result["scores"]
         )
+        metrics["ece"] = multiclass_expected_calibration_error(
+            result["targets"], result["scores"]
+        )
+        metrics["brier"] = multiclass_brier_score(
+            result["targets"], result["scores"]
+        )
+        return metrics
 
     history = []
     best_score = -float("inf")
@@ -672,17 +687,6 @@ def run_training(
             "method": "temperature_scaling",
             "temperature": temperature,
         },
-        **(
-            {
-                "image_cache": {
-                    "path": cache_path,
-                    "index": cache_index_path,
-                    "entries": len(image_cache_index),
-                }
-            }
-            if image_cache is not None
-            else {}
-        ),
         "environment": {
             "python": platform.python_version(),
             "platform": platform.platform(),

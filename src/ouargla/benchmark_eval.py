@@ -78,17 +78,18 @@ def _multi_constant(
         )
         result["macro_f1_ci"] = [lower, upper]
         metrics[split] = result
-        for row in split_rows:
-            output = {
-                "patient_id": row["patient_id"],
-                "image_id": row["image_id"],
-                "split": split,
-                "labels": row.get("labels", ""),
-            }
-            for label in labels:
-                output[f"{label}_score"] = prevalence[label]
-                output[f"{label}_pred"] = int(prevalence[label] >= threshold)
-            predictions.append(output)
+        if split == "test":
+            for row in split_rows:
+                output = {
+                    "patient_id": row["patient_id"],
+                    "image_id": row["image_id"],
+                    "split": split,
+                    "labels": row.get("labels", ""),
+                }
+                for label in labels:
+                    output[f"{label}_score"] = prevalence[label]
+                    output[f"{label}_pred"] = int(prevalence[label] >= threshold)
+                predictions.append(output)
     return metrics, predictions
 
 
@@ -130,18 +131,19 @@ def _single_constant(
         )
         result["accuracy_ci"] = [lower, upper]
         metrics[split] = result
-        for row in split_rows:
-            output = {
-                "patient_id": row["patient_id"],
-                "image_id": row["image_id"],
-                "split": split,
-                "labels": row.get("labels", ""),
-                "primary_label": row.get("primary_label", ""),
-                "predicted_label": majority,
-            }
-            for label, score in zip(labels, scores, strict=False):
-                output[f"score_{label}"] = score
-            predictions.append(output)
+        if split == "test":
+            for row in split_rows:
+                output = {
+                    "patient_id": row["patient_id"],
+                    "image_id": row["image_id"],
+                    "split": split,
+                    "labels": row.get("labels", ""),
+                    "primary_label": row.get("primary_label", ""),
+                    "predicted_label": majority,
+                }
+                for label, score in zip(labels, scores, strict=False):
+                    output[f"score_{label}"] = score
+                predictions.append(output)
     return metrics, predictions, labels, {
         "majority_class": majority,
         "train_counts": dict(counts),

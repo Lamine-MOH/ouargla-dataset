@@ -2,7 +2,12 @@ import importlib.util
 
 import pytest
 
-from ouargla.benchmark_train import METADATA_DIM, metadata_vector, run_training
+from ouargla.benchmark_train import (
+    METADATA_DIM,
+    effective_max_crops,
+    metadata_vector,
+    run_training,
+)
 
 
 def test_metadata_vector():
@@ -85,3 +90,13 @@ def test_temperature_calibration_singlelabel():
     scores = temperature_scores(logits, "patient_singlelabel", temperature)
     assert scores.shape == (3, 3)
     assert all(abs(row.sum() - 1.0) < 1e-6 for row in scores)
+
+def test_effective_max_crops():
+    assert effective_max_crops("metadata_only", 7) == 0
+    assert effective_max_crops("image_bscan", 7) == 1
+    assert effective_max_crops("image_multicrop", 7) == 7
+    assert effective_max_crops("fusion", 6) == 6
+    with pytest.raises(ValueError):
+        effective_max_crops("unknown", 7)
+    with pytest.raises(ValueError):
+        effective_max_crops("fusion", -1)

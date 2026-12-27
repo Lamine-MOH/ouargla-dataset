@@ -4,7 +4,10 @@ from ouargla.metrics import (
     average_precision,
     binary_metrics,
     bootstrap_ci,
+    brier_score,
     expected_calibration_error,
+    multiclass_brier_score,
+    multiclass_expected_calibration_error,
     multilabel_metrics,
     roc_auc,
     singlelabel_metrics,
@@ -69,3 +72,20 @@ def test_bootstrap_ci():
     assert lower is not None
     assert upper is not None
     assert lower <= upper
+
+def test_brier_score():
+    assert brier_score([0, 1], [0.0, 1.0]) == 0.0
+    assert brier_score([[1, 0], [0, 1]], [[1, 0], [0, 1]]) == 0.0
+    assert abs(brier_score([0, 1], [0.5, 0.5]) - 0.25) < 1e-12
+
+
+def test_multiclass_calibration():
+    y = [0, 1, 1]
+    perfect = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+    assert multiclass_expected_calibration_error(y, perfect) == 0.0
+    assert multiclass_brier_score(y, perfect) == 0.0
+    probs = [[0.8, 0.1, 0.1], [0.1, 0.7, 0.2], [0.2, 0.3, 0.5]]
+    ece = multiclass_expected_calibration_error(y, probs)
+    brier = multiclass_brier_score(y, probs)
+    assert ece is not None and 0.0 <= ece <= 1.0
+    assert brier is not None and 0.0 <= brier <= 2.0

@@ -69,7 +69,7 @@ def test_constant_multilabel(tmp_path):
         n_boot=10,
     )
     assert summary["version"] == "v1.1"
-    assert summary["predictions"] == 3
+    assert summary["predictions"] == 2
     output = (
         tmp_path
         / "results"
@@ -81,6 +81,10 @@ def test_constant_multilabel(tmp_path):
     )
     assert (output / "metrics.json").is_file()
     assert (output / "predictions.csv").is_file()
+    with (output / "predictions.csv").open(encoding="utf-8") as handle:
+        predictions = list(csv.DictReader(handle))
+    assert len(predictions) == 2
+    assert all(row["split"] == "test" for row in predictions)
     report = json.loads((output / "metrics.json").read_text())
     assert report["task"] == "scan_multilabel"
     assert report["metrics"]["test"]["per_label"]["glaucoma"]["support"] == 1
@@ -102,7 +106,7 @@ def test_constant_singlelabel(tmp_path):
         "metadata_only",
         n_boot=10,
     )
-    assert summary["predictions"] == 3
+    assert summary["predictions"] == 2
     output = (
         tmp_path
         / "results"

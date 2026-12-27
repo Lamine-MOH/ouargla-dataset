@@ -243,6 +243,64 @@ def expected_calibration_error(
     return float(total)
 
 
+def brier_score(y_true, y_score) -> float | None:
+    """Mean squared error for binary or multi-label probabilities."""
+    true = np.asarray(y_true, dtype=float)
+    score = np.asarray(y_score, dtype=float)
+    if true.shape != score.shape:
+        raise ValueError("y_true and y_score must have the same shape")
+    if true.size == 0:
+        return None
+    return float(np.mean((score - true) ** 2))
+
+
+def multiclass_brier_score(y_true, y_score) -> float | None:
+    """Multiclass Brier score: mean sum of squared class errors per sample."""
+    true = np.asarray(y_true, dtype=int).ravel()
+    score = np.asarray(y_score, dtype=float)
+    if score.ndim != 2 or score.shape[0] != len(true):
+        raise ValueError("y_score must have shape (n_samples, n_classes)")
+    if len(true) == 0:
+        return None
+    if true.min() < 0 or true.max() >= score.shape[1]:
+        raise ValueError("y_true contains an out-of-range class index")
+    onehot = np.zeros_like(score)
+    onehot[np.arange(len(true)), true] = 1.0
+    return float(np.mean(np.sum((score - onehot) ** 2, axis=1)))
+
+
+def multiclass_expected_calibration_error(
+    y_true, y_score, bins: int = 10
+) -> float | None:
+    """Top-label expected calibration error for single-label probabilities."""
+    true = np.asarray(y_true, dtype=int).ravel()
+    score = np.asarray(y_score, dtype=float)
+    if score.ndim != 2 or score.shape[0] != len(true):
+        raise ValueError("y_score must have shape (n_samples, n_classes)")
+    if len(true) == 0:
+        return None
+    if true.min() < 0 or true.max() >= score.shape[1]:
+        raise ValueError("y_true contains an out-of-range class index")
+    confidence = score.max(axis=1)
+    correct = score.argmax(axis=1) == true
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    total = 0.0
+    for index in range(bins):
+        lower, upper = edges[index], edges[index + 1]
+        if index == bins - 1:
+            mask = (confidence >= lower) & (confidence <= upper)
+        else:
+            mask = (confidence >= lower) & (confidence < upper)
+        if not mask.any():
+            continue
+        total += (
+            mask.sum()
+            / len(confidence)
+            * float(np.abs(correct[mask].mean() - confidence[mask].mean()))
+        )
+    return float(total)
+
+
 def bootstrap_ci(
     y_true,
     y_score,

@@ -428,7 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark_train.add_argument("--image-size", type=int, default=224)
     benchmark_train.add_argument("--workers", type=int, default=4)
     benchmark_train.add_argument("--pretrained", action="store_true")
-    benchmark_train.add_argument("--max-crops", type=int, default=6)
+    benchmark_train.add_argument("--max-crops", type=int, default=7)
     benchmark_train.add_argument("--patience", type=int, default=5)
     benchmark_train.add_argument("--device", default="auto")
     benchmark_train.add_argument("--bootstrap", type=int, default=200)
