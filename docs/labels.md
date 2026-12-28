@@ -10,7 +10,7 @@ of the matching visit.
 |---|---|---|
 | `glaucoma` | Any glaucoma diagnosis | `glaucoma` |
 | `glaucoma_suspect` | Suspicion of glaucoma | `sospecha de glaucoma` |
-| `ocular_hypertension` | Ocular hypertension | `hipertension ocular`, `HTO`, `OHT` |
+| `ocular_hypertension` | Ocular hypertension | `hipertension ocular`, `ocular hypertension`, `hypertension oculaire`, `HTO`, `OHT` |
 | `dr` | Any diabetic retinopathy | `retinopatia diabetica` |
 | `dr_pdr` | Proliferative DR | `RDP`, `proliferativa` |
 | `dr_npdr` | Non-proliferative DR | `RDNP`, `no proliferativa` |
@@ -37,9 +37,9 @@ because the records distinguish them.
 
 ## Mapping
 
-The default rules live in `src/ouargla/ontology.py`. They match Spanish and
-French terms and short clinical codes, and combine matches into a multi-label
-set.
+The default rules live in `src/ouargla/ontology.py`. They match Spanish,
+French, and English terms and short clinical codes, and combine matches into a
+multi-label set.
 
 - Glaucoma terms map to `glaucoma` or `glaucoma_suspect`. `hipertension ocular`,
   `HTO`, and `OHT` map to `ocular_hypertension`.
