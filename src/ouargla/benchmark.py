@@ -27,6 +27,7 @@ MULTICROP_ORDER = [
 TARGET_LABELS = [
     "glaucoma",
     "glaucoma_suspect",
+    "ocular_hypertension",
     "dr_any",
     "dr_pdr",
     "dr_npdr",
@@ -66,6 +67,7 @@ def _targets(labels: list[str]) -> dict[str, int]:
     return {
         "glaucoma": int("glaucoma" in found),
         "glaucoma_suspect": int("glaucoma_suspect" in found),
+        "ocular_hypertension": int("ocular_hypertension" in found),
         "dr_any": int(bool(found & {"dr", "dr_pdr", "dr_npdr"})),
         "dr_pdr": int("dr_pdr" in found),
         "dr_npdr": int("dr_npdr" in found),

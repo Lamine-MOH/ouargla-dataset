@@ -9,6 +9,7 @@ import unicodedata
 LABELS = {
     "glaucoma",
     "glaucoma_suspect",
+    "ocular_hypertension",
     "dr",
     "dr_pdr",
     "dr_npdr",
@@ -18,6 +19,16 @@ LABELS = {
     "other_retinal",
     "normal",
 }
+
+_CLAUSE_BREAK = re.compile(
+    r"[.,;:()\[\]\n]|\b(?:y|e|o|and|or|pero|mais|but)\b"
+)
+_NEGATION_PREFIX = re.compile(
+    r"\b(?:no|sin|without|sans|ningun|ninguna|aucun|aucune)\b"
+    r"(?:\s+\w+){0,3}\s*$"
+)
+_NPDR_PROLIF = re.compile(r"\b(?:no|non)[-\s]*(?:proliferat\w*|proliferant\w*)")
+_PROLIF = re.compile(r"\b(?:proliferat\w*|proliferant\w*)")
 
 
 def normalize_text(value: str) -> str:
@@ -29,9 +40,33 @@ def normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 
-def _has_code(text: str, code: str) -> bool:
-    """Match a short clinical code as a whole token."""
-    return re.search(rf"(?<![a-z0-9]){re.escape(code)}(?![a-z0-9])", text) is not None
+def _is_negated(text: str, index: int) -> bool:
+    prefix = text[:index]
+    breaks = list(_CLAUSE_BREAK.finditer(prefix))
+    if breaks:
+        prefix = prefix[breaks[-1].end() :]
+    prefix = _NPDR_PROLIF.sub(" ", prefix)
+    return _NEGATION_PREFIX.search(prefix) is not None
+
+
+def _find_terms(text: str, terms: tuple[str, ...]) -> bool:
+    for term in terms:
+        start = 0
+        while True:
+            index = text.find(term, start)
+            if index == -1:
+                break
+            if not _is_negated(text, index):
+                return True
+            start = index + len(term)
+    return False
+
+
+def _has_unnegated_code(text: str, code: str) -> bool:
+    pattern = rf"(?<![a-z0-9]){re.escape(code)}(?![a-z0-9])"
+    return any(
+        not _is_negated(text, match.start()) for match in re.finditer(pattern, text)
+    )
 
 
 def map_diagnosis(raw: str) -> list[str]:
@@ -42,40 +77,60 @@ def map_diagnosis(raw: str) -> list[str]:
 
     labels: list[str] = []
 
-    suspect = any(
-        term in text
-        for term in ("sospecha", "sospech", "suspicion", "hipertension ocular")
-    ) or _has_code(text, "oht") or _has_code(text, "hto")
+    suspect = _find_terms(text, ("sospecha", "sospech", "suspicion"))
+    has_glaucoma = _find_terms(text, ("glaucom",))
+    has_ocular_hypertension = (
+        _find_terms(
+            text,
+            ("hipertension ocular", "ocular hypertension", "hypertension oculaire"),
+        )
+        or _has_unnegated_code(text, "oht")
+        or _has_unnegated_code(text, "hto")
+    )
 
-    if "glaucoma" in text or "glaucom" in text:
+    if has_glaucoma:
         labels.append("glaucoma_suspect" if suspect else "glaucoma")
     elif suspect:
         labels.append("glaucoma_suspect")
+    if has_ocular_hypertension:
+        labels.append("ocular_hypertension")
 
     is_dr = (
-        "retinopatia diabet" in text
-        or "diabetic retinopathy" in text
-        or _has_code(text, "rdp")
-        or _has_code(text, "rdnp")
+        _find_terms(
+            text,
+            ("retinopatia diabet", "retinopathie diabet", "diabetic retinopathy"),
+        )
+        or _has_unnegated_code(text, "rdp")
+        or _has_unnegated_code(text, "rdnp")
     )
     if is_dr:
         labels.append("dr")
-        if _has_code(text, "rdp") or "proliferativ" in text:
-            labels.append("dr_pdr")
-        elif (
-            _has_code(text, "rdnp")
-            or "no proliferativ" in text
-            or "non proliferativ" in text
-        ):
+        is_npdr = (
+            _has_unnegated_code(text, "rdnp")
+            or _NPDR_PROLIF.search(text) is not None
+        )
+        if is_npdr:
             labels.append("dr_npdr")
+        elif (
+            _has_unnegated_code(text, "rdp")
+            or _PROLIF.search(_NPDR_PROLIF.sub(" ", text)) is not None
+        ):
+            labels.append("dr_pdr")
 
     is_dme = (
-        "edema macular diabetic" in text
-        or "macular diabetic" in text
-        or "maculopathie diabetique" in text
-        or "maculopatia diabet" in text
-        or _has_code(text, "emd")
-        or _has_code(text, "dme")
+        _find_terms(
+            text,
+            (
+                "edema macular diabetic",
+                "edeme maculaire diabetique",
+                "oedeme maculaire diabetique",
+                "macular diabetic",
+                "maculopathie diabetique",
+                "maculopatia diabet",
+            ),
+        )
+        or _has_unnegated_code(text, "emd")
+        or _has_unnegated_code(text, "dme")
     )
     if is_dme:
         labels.append("dme")
@@ -83,33 +138,43 @@ def map_diagnosis(raw: str) -> list[str]:
             labels.append("dr")
 
     if (
-        "dmae" in text
-        or "dmla" in text
-        or "degeneracion macular" in text
-        or "age-related macular" in text
-        or _has_code(text, "amd")
+        _find_terms(
+            text,
+            (
+                "dmae",
+                "dmla",
+                "degeneracion macular",
+                "degenerescence maculaire",
+                "age-related macular",
+            ),
+        )
+        or _has_unnegated_code(text, "amd")
     ):
         labels.append("amd")
 
-    if "catarat" in text or "cataract" in text:
+    if _find_terms(text, ("catarat", "cataract")):
         labels.append("cataract")
 
-    if "sano" in text or "sin patologia" in text or "no pathology" in text:
+    if _find_terms(text, ("sano", "sin patologia", "no pathology")):
         labels.append("normal")
 
     retinal_terms = (
         "retina otros",
         "retinopatia",
-        "miopia",
-        "myopie",
         "desprendimiento",
         "oclusion",
         "ovcr",
         "hemovitreo",
         "maculopath",
+        "maculopatia miopica",
+        "myopic maculopathy",
+        "maculopathie myopique",
+        "retinopatia miopica",
+        "myopic retinopathy",
+        "retinopathie myopique",
         "retinal",
     )
-    if any(term in text for term in retinal_terms) and not (
+    if _find_terms(text, retinal_terms) and not (
         {"dr", "dme", "amd"} & set(labels)
     ):
         labels.append("other_retinal")

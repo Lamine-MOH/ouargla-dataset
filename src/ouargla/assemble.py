@@ -17,6 +17,7 @@ TABLES = ["patients", "visits", "diagnoses", "scans", "links"]
 LABEL_PRIORITY = [
     "glaucoma",
     "glaucoma_suspect",
+    "ocular_hypertension",
     "dr_pdr",
     "dr_npdr",
     "dr",

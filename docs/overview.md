@@ -12,8 +12,9 @@ Ophthalmology Hospital (EHO Ouargla), Ouargla, Algeria.
 - Scan metadata from report headers: setting, eye, date, time, signal strength,
   focus, and axial length.
 - Tasks supported by the current release:
-  - Scan-level multi-label classification: glaucoma, glaucoma suspect, DR,
-    DR proliferative, DR non-proliferative, DME, AMD, cataract, other retinal.
+  - Scan-level multi-label classification: glaucoma, glaucoma suspect, ocular
+    hypertension, DR, DR proliferative, DR non-proliferative, DME, AMD,
+    cataract, other retinal.
   - Glaucoma detection.
   - DR detection.
   - Patient-level single-label classification as a secondary view.
