@@ -7,6 +7,7 @@ name = "ouargla-dataset"
 version = "0.1.0.dev0"
 description = "Extraction pipeline for the Ouargla ophthalmology dataset"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26,<3",

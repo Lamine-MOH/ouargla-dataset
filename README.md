@@ -27,3 +27,10 @@ access terms will be announced at release.
 ```
 
 Data is not stored in this repository.
+
+## License
+
+The source code is licensed under the MIT License. See [LICENSE](LICENSE).
+
+Dataset tables, image crops, and clinical records are not included in this
+repository and are governed separately.
