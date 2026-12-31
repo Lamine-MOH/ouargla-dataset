@@ -276,6 +276,12 @@ def _split_lines(counter: Counter) -> str:
     )
 
 
+def _percent_text(count: int, total: int) -> str:
+    if not total:
+        return "0.0%"
+    return f"{100 * count / total:.1f}%"
+
+
 def _datasheet(
     version: str,
     snapshot: str,
@@ -293,6 +299,8 @@ def _datasheet(
     rare_labels = stats["rare_labels"]
     window = stats["link_window_days"]
     window_line = f"{window} days" if window is not None else "not recorded"
+    sex_unknown_pct = stats["sex_unknown_pct"]
+    iop_present_pct = stats["iop_present_pct"]
     rare_line = ", ".join(f"`{label}`" for label in rare_labels) or "none"
     image_line = (
         f"{coverage['images']} crop directories"
@@ -300,6 +308,10 @@ def _datasheet(
         else "not included"
     )
     snapshot_line = snapshot or "not recorded"
+    limitations_line = (
+        f"- Sex is unknown for {sex_unknown_pct} of patients and IOP is "
+        f"present for {iop_present_pct} of visits (OD)."
+    )
     return f"""# Ouargla Dataset Datasheet
 
 ## Version
@@ -412,7 +424,7 @@ Not intended for clinical diagnosis.
 - Imaging comes from report screenshots, not raw OCT volumes.
 - Glaucoma severity is not available.
 - Not every scan has a nearby labelled visit.
-- Sex is unknown for 49% of patients and IOP is present for about 2% of visits.
+{limitations_line}
 - Rare labels, small NPDR support, and unlabeled patients limit some tasks.
 - Missing values are reported in the QC report.
 """
@@ -711,6 +723,14 @@ def run_assemble(
         "image_label_scans": len(image_label_ids),
         "patients_image_label": len(image_label_patients),
     }
+    sex_unknown = sum(
+        1
+        for row in patients
+        if (row.get("sex") or "").strip().upper() not in {"M", "F"}
+    )
+    iop_present = sum(
+        1 for row in visits if (row.get("iop_od") or "").strip()
+    )
     stats = {
         "coverage": coverage,
         "label_counts": label_counts,
@@ -724,6 +744,8 @@ def run_assemble(
         "scan_eligible_scans": len(image_label_ids),
         "scan_eligible_patients": len(eligible_multilabel),
         "patient_eligible_patients": len(eligible_singlelabel),
+        "sex_unknown_pct": _percent_text(sex_unknown, len(patients)),
+        "iop_present_pct": _percent_text(iop_present, len(visits)),
     }
 
     description = (

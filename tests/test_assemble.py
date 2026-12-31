@@ -36,14 +36,19 @@ def _build_deid(root):
         patients.append(
             {
                 "patient_id": patient_id,
-                "sex": "M",
+                "sex": "U" if index == 6 else "M",
                 "birth_year": "1970",
                 "collection": "2026.01",
                 "release_tier": "internal",
             }
         )
         visits.append(
-            {"visit_id": visit_id, "patient_id": patient_id, "date": day}
+            {
+                "visit_id": visit_id,
+                "patient_id": patient_id,
+                "date": day,
+                "iop_od": "14" if index in {1, 2} else "",
+            }
         )
         diagnoses.append(
             {
@@ -99,7 +104,7 @@ def _build_deid(root):
     )
     _write(
         root / "visits.csv",
-        ["visit_id", "patient_id", "date"],
+        ["visit_id", "patient_id", "date", "iop_od"],
         visits,
     )
     _write(
@@ -204,6 +209,11 @@ def test_run_assemble(tmp_path):
     datasheet = (output / "datasheet.md").read_text()
     assert "Release: v0.1" in datasheet
     assert "Release tier: internal" in datasheet
+    assert (
+        "Sex is unknown for 16.7% of patients and IOP is present for 33.3% "
+        "of visits (OD)."
+    ) in datasheet
+    assert "49%" not in datasheet
     assert "consent" not in datasheet.lower()
 
     croissant = json.loads((output / "croissant.json").read_text())
